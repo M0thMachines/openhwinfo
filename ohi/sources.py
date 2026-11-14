@@ -1,0 +1,658 @@
+"""System scan + sensor collectors for x86-64 Linux (Intel/AMD).
+
+scan()    -> nested dict describing the hardware (HWiNFO 'summary tree')
+sensors() -> {sid: (group, name, unit, value)} live readings
+
+Everything degrades gracefully: unreadable (root-only) sources are skipped,
+and a missing external tool never raises.
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+
+# ---------------------------------------------------------------- helpers
+
+def _read(path):
+    try:
+        with open(path, "r", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def _read_int(path):
+    v = _read(path)
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _run(cmd, timeout=8):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if p.returncode == 0:
+            return p.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def is_root():
+    try:
+        return os.geteuid() == 0
+    except AttributeError:
+        return False
+
+
+def _basename_link(path):
+    try:
+        return os.path.basename(os.path.realpath(path))
+    except OSError:
+        return None
+
+
+def _dmi_fields():
+    """Best-effort DMI info: sysfs id dir, plus dmidecode when root."""
+    pairs = [
+        ("BIOS Vendor", "bios_vendor"), ("BIOS Version", "bios_version"),
+        ("BIOS Date", "bios_date"), ("BIOS Release", "bios_date"),
+        ("System Vendor", "sys_vendor"), ("Product Name", "product_name"),
+        ("Product Version", "product_version"), ("Product Family", "product_family"),
+        ("SKU", "product_sku"), ("Board Vendor", "board_vendor"),
+        ("Board Name", "board_name"), ("Board Version", "board_version"),
+    ]
+    out = {}
+    base = "/sys/class/dmi/id"
+    for label, f in pairs:
+        v = _read(f"{base}/{f}")
+        if v and v not in (".", "To be filled by O.E.M."):
+            out[label] = v
+    return out
+
+
+def _dmidecode_sections(types):
+    args = ["dmidecode"]
+    for t in types:
+        args += ["-t", t]
+    out = _run(args)
+    if not out:
+        return []
+    secs, cur = [], None
+    for line in out.splitlines():
+        if line.startswith("Handle "):
+            cur = {}
+            secs.append(cur)
+            continue
+        if cur is None:
+            continue
+        s = line.strip()
+        if ":" in s:
+            k, v = s.split(":", 1)
+            k = k.strip()
+            if k and k not in ("Handle", "Checksum", "Structure Address",
+                               "Header & Data Size"):
+                cur.setdefault(k, v.strip())
+    return secs
+
+
+def _dmi_by_type(type_id):
+    wanted = {
+        "system": ("1",), "baseboard": ("2",), "bios": ("0",),
+        "processor": ("4",), "memory": ("16", "17"),
+    }.get(type_id, (type_id,))
+    secs = _dmidecode_sections([type_id])
+    return [s for s in secs if s.get("Type") in wanted]
+
+# ---------------------------------------------------------------- scan
+
+def scan():
+    tree = {}
+    tree["Computer"] = _scan_computer()
+    tree["Motherboard"] = _scan_board()
+    tree["Processor"] = _scan_cpu()
+    tree["Memory"] = _scan_memory()
+    gpu = _scan_gpu()
+    if gpu:
+        tree["Display / GPU"] = gpu
+    st = _scan_storage()
+    if st:
+        tree["Storage"] = st
+    net = _scan_net()
+    if net:
+        tree["Network"] = net
+    pow_ = _scan_power()
+    if pow_:
+        tree["Power"] = pow_
+    usb = _scan_usb()
+    if usb:
+        tree["USB Devices"] = usb
+    pci = _scan_pci()
+    if pci:
+        tree["PCI Devices"] = pci
+    return tree
+
+
+def _scan_computer():
+    osr = {}
+    txt = _read("/etc/os-release") or ""
+    for line in txt.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            osr[k] = v.strip('"')
+    up = _read("/proc/uptime")
+    uptime = None
+    if up:
+        s = float(up.split()[0])
+        d, s = divmod(int(s), 86400)
+        h, s = divmod(s, 3600)
+        m, s = divmod(s, 60)
+        uptime = (f"{d}d {h}h {m}m {s}s" if d else f"{h}h {m}m {s}s")
+    d = {
+        "Hostname": _read("/proc/sys/kernel/hostname") or os.uname().nodename,
+        "Operating System": osr.get("PRETTY_NAME"),
+        "Kernel": f"{os.uname().sysname} {os.uname().release} ({os.uname().machine})",
+        "Architecture": os.uname().machine,
+        "Uptime": uptime,
+        "Python": os.sys.version.split()[0],
+    }
+    return {k: v for k, v in d.items() if v}
+
+
+def _scan_board():
+    d = {}
+    f = _dmi_fields()
+    for label in ("System Vendor", "Product Name", "Product Version",
+                  "Product Family", "SKU"):
+        if f.get(label):
+            d[label.replace("System Vendor", "Manufacturer")] = f[label]
+    for label in ("BIOS Vendor", "BIOS Version", "BIOS Date"):
+        if f.get(label):
+            d[label] = f[label]
+    for label in ("Board Vendor", "Board Name", "Board Version"):
+        if f.get(label):
+            d[label] = f[label]
+    if is_root():
+        for s in _dmi_by_type("system"):
+            for k, v in (("Manufacturer", "Manufacturer"),
+                         ("Product Name", "Product Name"),
+                         ("Version", "Product Version"),
+                         ("Serial Number", "Serial Number")):
+                if s.get(k) and s[k] != "Not Specified" and k not in d:
+                    d[k] = s[k]
+        for s in _dmi_by_type("baseboard"):
+            for k in ("Manufacturer", "Product Name", "Version", "Serial Number"):
+                if s.get(k) and s[k] != "Not Specified":
+                    d[f"Board {k}"] = s[k]
+    return d
+
+
+def _scan_cpu():
+    info = {}
+    blocks = (_read("/proc/cpuinfo") or "").split("\n\n")
+    first = {}
+    for line in blocks[0].splitlines() if blocks else []:
+        if ":" in line:
+            k, v = line.split(":", 1)
+            first[k.strip()] = v.strip()
+    ncpu = sum(1 for b in blocks if b.strip() and "processor" in b)
+    info["Vendor"] = first.get("vendor_id")
+    info["Model"] = first.get("model name") or first.get("Processor")
+    if first.get("cpu family"):
+        info["Family/Model/Stepping"] = (
+            f"{first.get('cpu family')} / {first.get('model')} / {first.get('stepping')}")
+    if first.get("microcode"):
+        info["Microcode"] = first["microcode"]
+    info["Logical CPUs"] = str(ncpu)
+    if first.get("flags"):
+        flags = first["flags"].split()
+        interesting = [x for x in ("mmx", "sse", "sse2", "sse4_1", "sse4_2",
+                                   "avx", "avx2", "avx512f", "avx_vnni", "avx512_vnni",
+                                   "fma", "aes", "vaes", "sha_ni", "vmx", "svm",
+                                   "sgx", "tdx", "amx_tile", "amx_int8", "amx_bf16")
+                       if x in flags]
+        info["Feature Flags"] = ", ".join(interesting) if interesting else None
+        info["Total Flags"] = str(len(flags))
+    # topology + caches
+    th = _read("/sys/devices/system/cpu/cpu0/topology/thread_siblings_list")
+    cores = _read("/sys/devices/system/cpu/smt/active")
+    if th:
+        info["SMT siblings (core0)"] = th
+    if cores is not None:
+        info["SMT enabled"] = "yes" if cores == "1" else "no"
+    caches = []
+    for i in range(1, 6):
+        sz = _read(f"/sys/devices/system/cpu/cpu0/cache/index{i}/size")
+        typ = _read(f"/sys/devices/system/cpu/cpu0/cache/index{i}/type")
+        lv = _read_int(f"/sys/devices/system/cpu/cpu0/cache/index{i}/level")
+        way = _read_int(f"/sys/devices/system/cpu/cpu0/cache/index{i}/ways_of_associativity")
+        if sz:
+            caches.append(f"L{lv} {typ.lower() if typ else '?'} {sz}"
+                          + (f" ({way}-way)" if way else ""))
+    if caches:
+        info["Caches"] = "; ".join(caches)
+    gov = _read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+    if gov:
+        info["Freq Governor"] = gov
+    mx = _read_int("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
+    if mx:
+        info["Max Frequency"] = f"{mx / 1000:.0f} MHz"
+    return {k: v for k, v in info.items() if v}
+
+
+def _scan_memory():
+    d = {}
+    mi = {}
+    for line in (_read("/proc/meminfo") or "").splitlines():
+        k, _, v = line.partition(":")
+        mi[k] = v.strip()
+    if "MemTotal" in mi:
+        d["Total RAM"] = f"{int(mi['MemTotal'].split()[0]) / 1048576:.1f} GB"
+    if "SwapTotal" in mi:
+        d["Total Swap"] = f"{int(mi['SwapTotal'].split()[0]) / 1048576:.1f} GB"
+    if is_root():
+        dimms = []
+        for s in _dmi_by_type("memory"):
+            if s.get("Type") == "17" and s.get("Size") and s["Size"] != "No Module Installed":
+                dimm = {k: s[k] for k in
+                        ("Locator", "Bank Locator", "Manufacturer", "Part Number",
+                         "Speed", "Configured Memory Speed", "Type", "Size",
+                         "Maximum Voltage", "Minimum Voltage", "Data Width")
+                        if s.get(k) and s[k] != "Unknown"}
+                dimms.append(dimm)
+        if dimms:
+            d["DIMMs"] = dimms
+    else:
+        d["note"] = "run as root for DIMM SPD details (dmidecode)"
+    return d
+
+
+def _scan_gpu():
+    gpus = []
+    out = _run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total,"
+                "pci.bus_id,vbios.version", "--format=csv,noheader,nounits"])
+    if out:
+        for line in out.strip().splitlines():
+            parts = [p.strip() for line in [line] for p in line.split(",")]
+            g = {"GPU": parts[0], "Driver": parts[1],
+                 "Memory": f"{parts[2]} MB", "PCI Bus": parts[3]}
+            if len(parts) > 4 and parts[4]:
+                g["VBIOS"] = parts[4]
+            gpus.append(g)
+    else:
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]*")):
+            if "-" in os.path.basename(card):
+                continue  # connector entries like card1-DP-1
+            drv = _basename_link(f"{card}/device/driver")
+            vend = _read(f"{card}/device/vendor")
+            dev = _read(f"{card}/device/device")
+            if drv is None and vend is None:
+                continue
+            g = {"GPU": os.path.basename(card), "Driver": drv}
+            if vend and dev:
+                g["PCI Id"] = f"{vend}:{dev}"
+            gpus.append(g)
+    return gpus
+
+
+def _physical_disks():
+    disks = []
+    for b in sorted(glob.glob("/sys/block/*")):
+        name = os.path.basename(b)
+        if re.match(r"^(loop|ram|zram|nbd|sr|dm-)", name):
+            continue
+        if name.startswith("md") or name in ("nbd0",):
+            continue
+        disks.append(name)
+    return disks
+
+
+def _scan_storage():
+    out = []
+    for name in _physical_disks():
+        d = {"Device": f"/dev/{name}"}
+        model = _read(f"/sys/block/{name}/device/model")
+        if model:
+            d["Model"] = model.strip()
+        size = _read_int(f"/sys/block/{name}/size")
+        if size:
+            from .models import human_size
+            d["Size"] = human_size(size * 512)
+        rota = _read(f"/sys/block/{name}/queue/rotational")
+        if rota is not None:
+            d["Type"] = "HDD" if rota == "1" else "SSD/NVMe"
+        # lsblk extras (fstype, mount, serial, tran)
+        out2 = _run(["lsblk", "-o", "NAME,MODEL,SERIAL,TRAN,FSTYPE,MOUNTPOINTS",
+                     "-n", "-r", "-l", f"/dev/{name}"])
+        if out2:
+            line = out2.strip().splitlines()[0].split()
+            labels = ("Serial", "Transport", "FSTYPE", "Mounts")
+            vals = line[2:2 + len(labels)]
+            for lb, v in zip(labels, vals):
+                if v and v != "":
+                    d[lb] = v
+        if is_root() and shutil.which("smartctl"):
+            js = _run(["smartctl", "-j", "-A", f"/dev/{name}"])
+            try:
+                j = json.loads(js) if js else {}
+            except json.JSONDecodeError:
+                j = {}
+            a = j.get("smart_attributes", {})
+            def _attr(*names):
+                for at in a.get("table", []) if isinstance(a, dict) else []:
+                    if at.get("attribute_name") in names:
+                        return at.get("raw_value")
+                return None
+            temp = a.get("Temperature_Celsius") or a.get("Temperature Celsius") \
+                if isinstance(a, dict) else None
+            poh = a.get("Power_On_Hours") or a.get("Power On Hours") if isinstance(a, dict) else None
+            if temp is not None:
+                d["SMART Temp"] = f"{temp} C"
+            if poh is not None:
+                d["Power-On Hours"] = str(poh)
+            wear = _attr("Percentage Used")
+            if wear is not None:
+                d["Wear"] = f"{wear}%"
+        out.append(d)
+    return out
+
+
+def _scan_net():
+    out = []
+    for iface in sorted(glob.glob("/sys/class/net/*")):
+        name = os.path.basename(iface)
+        if name == "lo":
+            continue
+        d = {"Interface": name}
+        d["MAC"] = _read(f"{iface}/address")
+        st = _read(f"{iface}/operstate")
+        if st:
+            d["State"] = st
+        sp = _read_int(f"{iface}/speed")
+        if sp and sp > 0:
+            d["Link Speed"] = f"{sp} Mb/s"
+        drv = _basename_link(f"{iface}/device/driver")
+        if drv:
+            d["Driver"] = drv
+        virt = os.path.exists(f"{iface}/device") is False
+        if virt:
+            d["Kind"] = "virtual"
+        out.append({k: v for k, v in d.items() if v})
+    return out
+
+
+def _scan_power():
+    out = []
+    for ps in sorted(glob.glob("/sys/class/power_supply/*")):
+        typ = _read(f"{ps}/type")
+        if typ != "Battery":
+            continue
+        d = {"Name": os.path.basename(ps)}
+        tech = _read(f"{ps}/technology")
+        if tech:
+            d["Technology"] = tech
+        cap = _read(f"{ps}/capacity")
+        if cap:
+            d["Charge"] = f"{cap}%"
+        stat = _read(f"{ps}/status")
+        if stat:
+            d["Status"] = stat
+        out.append(d)
+    return out
+
+
+def _scan_usb():
+    out = _run(["lsusb"])
+    return out.strip().splitlines() if out else []
+
+
+def _scan_pci():
+    out = _run(["lspci", "-nn"])
+    return out.strip().splitlines() if out else []
+
+# ---------------------------------------------------------------- sensors
+
+def _fmt_hwmon_group(chip, path):
+    if chip in ("k10temp", "coretemp", "cpu_thermal", "zenpower", "acpitz"):
+        return "CPU"
+    if chip in ("amdgpu", "nvidia", "i915", "xe"):
+        return "GPU"
+    if chip.startswith("nvme"):
+        return "NVMe"
+    if chip in ("spd5118",):
+        return "Motherboard"
+    return chip.title() if chip else "Sensors"
+
+
+HWMON_KINDS = {
+    # prefix: (unit, divisor)
+    "temp": ("\u00b0C", 1000.0),
+    "in": ("V", 1e6),
+    "curr": ("A", 1000.0),
+    "power": ("W", 1e6),
+    "fan": ("RPM", 1.0),
+    "freq": ("MHz", 1e6),
+    "humid": ("%RH", 1000.0),
+    "pulses": ("", 1.0),
+}
+
+
+def _hwmon_sensors(out):
+    hws = sorted(glob.glob("/sys/class/hwmon/hwmon*"))
+    chips = {hw: (_read(f"{hw}/name") or os.path.basename(hw)) for hw in hws}
+    counts = {}
+    for c in chips.values():
+        counts[c] = counts.get(c, 0) + 1
+    for hw in hws:
+        chip = chips[hw]
+        # distinguish duplicate chips (e.g. two NVMe drives): "nvme1", "nvme5"
+        disp = f"{chip}{os.path.basename(hw)[len('hwmon'):]}" \
+            if counts[chip] > 1 else chip
+        group = _fmt_hwmon_group(chip, hw)
+        try:
+            entries = sorted(os.listdir(hw))
+        except OSError:
+            continue
+        for fn in entries:
+            m = re.match(r"^([a-z]+)(\d+)_(input|max)$", fn)
+            if not m:
+                continue
+            kind, num, what = m.groups()
+            if kind not in HWMON_KINDS:
+                continue
+            unit, div = HWMON_KINDS[kind]
+            if what == "input":
+                raw = _read_int(f"{hw}/{fn}")
+                if raw is None:
+                    continue
+                val = raw / div
+                if unit == "V" and val == 0:
+                    continue  # non-existing rail
+                label = _read(f"{hw}/{kind}{num}_label")
+                if not label:
+                    base = {"temp": "Temp", "in": "Voltage", "curr": "Current",
+                            "power": "Power", "fan": "Fan", "freq": "Freq",
+                            "humid": "Humidity", "pulses": "Pulses"}[kind]
+                    label = f"{base} #{int(num)}"
+                out[f"{hw}/{kind}{num}"] = (group, f"{disp}: {label}", unit, val)
+
+
+def _cpu_usage(out, prev):
+    txt = _read("/proc/stat")
+    if not txt:
+        return
+    for line in txt.splitlines():
+        m = re.match(r"^cpu(\d*)\s+(.*)$", line)
+        if not m:
+            continue
+        idx, rest = m.groups()
+        f = [int(x) for x in rest.split()]
+        idle = f[3] + (f[4] if len(f) > 4 else 0)
+        allv = sum(f)
+        busy = allv - idle
+        key = f"_cpustat:{idx}"
+        p = prev.get(key)
+        if p:
+            d_all = allv - p[0]
+            d_busy = busy - p[1]
+            pct = 100.0 * d_busy / d_all if d_all > 0 else 0.0
+            if idx == "":
+                out["cpu:total"] = ("CPU", "CPU Total", "%", pct)
+            else:
+                out[f"cpu:{idx}"] = ("CPU", f"CPU Core #{int(idx) + 1}", "%", pct)
+        prev[key] = (allv, busy)
+
+
+def _cpu_freq(out):
+    any_cf = False
+    for i in range(0, 64):
+        f = _read_int(f"/sys/devices/system/cpu/cpu{i}/cpufreq/scaling_cur_freq")
+        if f is None:
+            break
+        any_cf = True
+        out[f"cf:{i}"] = ("CPU", f"CPU Core #{i + 1} Speed", "MHz", f / 1000.0)
+    if not any_cf:
+        txt = _read("/proc/cpuinfo") or ""
+        vals = [float(l.split(":")[1]) for l in txt.splitlines()
+                if l.startswith("cpu MHz")]
+        if vals:
+            out["cpu:mhz"] = ("CPU", "CPU Frequency (proc)", "MHz",
+                              sum(vals) / len(vals))
+
+
+def _memory_sensors(out):
+    mi = {}
+    for line in (_read("/proc/meminfo") or "").splitlines():
+        k, _, v = line.partition(":")
+        mi[k] = int(v.split()[0])
+    if "MemTotal" in mi and "MemAvailable" in mi:
+        used = (mi["MemTotal"] - mi["MemAvailable"]) / 1048576.0
+        tot = mi["MemTotal"] / 1048576.0
+        out["mem:used"] = ("Memory", "RAM Used", "GB", used)
+        out["mem:pct"] = ("Memory", "Memory Used", "%", 100.0 * used / tot)
+    if mi.get("SwapTotal"):
+        out["mem:swap"] = ("Memory", "Swap Used", "GB",
+                           (mi["SwapTotal"] - mi.get("SwapFree", 0)) / 1048576.0)
+    if "Cached" in mi:
+        out["mem:cache"] = ("Memory", "Cache", "GB", mi["Cached"] / 1048576.0)
+
+
+def _disk_io(out, prev, interval):
+    if interval <= 0:
+        return
+    for name in _physical_disks():
+        stat = _read(f"/sys/block/{name}/stat")
+        if not stat:
+            continue
+        f = [int(x) for x in stat.split()]
+        # f[2] sectors read, f[6] sectors written
+        p = prev.get(f"_blk:{name}")
+        if p:
+            rr = (f[2] - p[0]) * 512 / interval
+            ww = (f[6] - p[1]) * 512 / interval
+            if rr > 1024 or ww > 1024:
+                out[f"io:{name}:r"] = ("Storage", f"{name} Read", "MB/s", rr / 1048576.0)
+                out[f"io:{name}:w"] = ("Storage", f"{name} Write", "MB/s", ww / 1048576.0)
+        prev[f"_blk:{name}"] = (f[2], f[6])
+
+
+def _net_io(out, prev, interval):
+    if interval <= 0:
+        return
+    for iface in sorted(glob.glob("/sys/class/net/*")):
+        name = os.path.basename(iface)
+        if name == "lo":
+            continue
+        rx = _read_int(f"{iface}/statistics/rx_bytes")
+        tx = _read_int(f"{iface}/statistics/tx_bytes")
+        if rx is None or tx is None:
+            continue
+        p = prev.get(f"_net:{name}")
+        if p:
+            r = (rx - p[0]) * 8 / interval / 1e6
+            t = (tx - p[1]) * 8 / interval / 1e6
+            if r > 0.005 or t > 0.005:
+                out[f"net:{name}:rx"] = ("Network", f"{name} Receive", "Mbit/s", r)
+                out[f"net:{name}:tx"] = ("Network", f"{name} Transfer", "Mbit/s", t)
+        prev[f"_net:{name}"] = (rx, tx)
+
+
+_NV_CACHE = {"ts": 0.0, "rows": []}
+
+
+def _gpu_sensors(out, tick):
+    now = time.time()
+    if shutil.which("nvidia-smi"):
+        if now - _NV_CACHE["ts"] > 2.0:
+            res = _run(["nvidia-smi",
+                        "--query-gpu=index,name,temperature.gpu,fan.speed,"
+                        "power.draw,memory.used,utilization.gpu,clocks.sm",
+                        "--format=csv,noheader,nounits"], timeout=4)
+            _NV_CACHE["rows"] = [l.strip().split(",") for l in res.strip().splitlines()] \
+                if res else []
+            _NV_CACHE["ts"] = now
+        for row in _NV_CACHE["rows"]:
+            if len(row) < 8:
+                continue
+            idx, name, temp, fan, pow_, mem, util, clk = row[:8]
+
+            def _f(x):
+                try:
+                    return float(x)
+                except (TypeError, ValueError):
+                    return None
+
+            tag = f"gpu:{idx}"
+            n = f"NV{idx}"
+            readings = (
+                ("t", "Temperature", "\u00b0C", _f(temp)),
+                ("fan", "Fan Speed", "%", _f(fan)),
+                ("p", "Power", "W", _f(pow_)),
+                ("m", "Memory Used", "MB", _f(mem)),
+                ("u", "Core Utilization", "%", _f(util)),
+                ("c", "Core Clock", "MHz", _f(clk)),
+            )
+            for key, label, unit, v in readings:
+                if v is not None:
+                    out[f"{tag}:{key}"] = ("GPU", f"{n} {label}", unit, v)
+        # amdgpu / intel busy percent
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]*/device/gpu_busy_percent")):
+            v = _read_int(card)
+            if v is not None:
+                cid = os.path.basename(os.path.dirname(os.path.dirname(card)))
+                out[f"gpu:{cid}:busy"] = ("GPU", f"{cid} Utilization", "%", float(v))
+
+
+def _battery_sensors(out):
+    for ps in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+        name = os.path.basename(ps)
+        cap = _read_int(f"{ps}/capacity")
+        if cap is not None:
+            out[f"bat:{name}:cap"] = ("Power", f"{name} Charge", "%", float(cap))
+        vol = _read_int(f"{ps}/voltage_now")
+        if vol:
+            out[f"bat:{name}:v"] = ("Power", f"{name} Voltage", "V", vol / 1e6)
+        cur = _read_int(f"{ps}/current_now")
+        if cur:
+            out[f"bat:{name}:a"] = ("Power", f"{name} Amps", "A", abs(cur) / 1e6)
+
+
+def sensors(tick, prev, interval):
+    """Collect all live sensor values."""
+    out = {}
+    try:
+        _hwmon_sensors(out)
+    except OSError:
+        pass
+    _cpu_usage(out, prev)
+    _cpu_freq(out)
+    _memory_sensors(out)
+    _disk_io(out, prev, interval)
+    _net_io(out, prev, interval)
+    _gpu_sensors(out, tick)
+    _battery_sensors(out)
+    return out
