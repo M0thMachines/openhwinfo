@@ -1,4 +1,4 @@
-"""System scan + sensor collectors for x86-64 Linux (Intel/AMD).
+"""System scan + sensor collectors for Linux (x86-64 and ARM64).
 
 scan()    -> nested dict describing the hardware (HWiNFO 'summary tree')
 sensors() -> {sid: (group, name, unit, value)} live readings
@@ -191,6 +191,38 @@ def _scan_board():
     return d
 
 
+_ARM_IMPL = {
+    "0x41": "ARM", "0x13": "Broadcom", "0x17": "AMD", "0x43": "Cavium",
+    "0x4e": "NVIDIA", "0x50": "Ampere", "0x51": "Qualcomm",
+    "0x53": "Samsung", "0x56": "Marvell", "0x61": "Apple",
+}
+
+# (implementer, part) -> core name; unknown parts fall back to raw MIDR hex
+_ARM_CORES = {
+    ("0x41", "0xd03"): "Cortex-A53", ("0x41", "0xd05"): "Cortex-A55",
+    ("0x41", "0xd06"): "Cortex-A75", ("0x41", "0xd07"): "Cortex-A57",
+    ("0x41", "0xd08"): "Cortex-A72", ("0x41", "0xd09"): "Cortex-A73",
+    ("0x41", "0xd0b"): "Cortex-A76", ("0x41", "0xd0c"): "Neoverse-N1",
+    ("0x41", "0xd0d"): "Cortex-A77", ("0x41", "0xd0f"): "Cortex-A78",
+    ("0x41", "0xd40"): "Neoverse-V1", ("0x41", "0xd44"): "Cortex-X1",
+    ("0x41", "0xd46"): "Cortex-A510", ("0x41", "0xd47"): "Cortex-A710",
+    ("0x41", "0xd48"): "Cortex-X2", ("0x41", "0xd49"): "Neoverse-N2",
+    ("0x41", "0xd4d"): "Cortex-A715", ("0x41", "0xd4e"): "Cortex-X3",
+    ("0x41", "0xd4f"): "Neoverse-V2", ("0x41", "0xd81"): "Cortex-A720",
+    ("0x41", "0xd82"): "Cortex-X4", ("0x41", "0xd83"): "Cortex-A520",
+    ("0x41", "0xd87"): "Cortex-A725",
+    ("0x4e", "0x0"): "NVIDIA Denver", ("0x4e", "0xc01"): "NVIDIA Carmel",
+    ("0x51", "0x1"): "Qualcomm Oryon",
+}
+
+
+def _hexnorm(v):
+    try:
+        return f"0x{int(v, 16):x}"
+    except (TypeError, ValueError):
+        return (v or "").lower()
+
+
 def _scan_cpu():
     info = {}
     blocks = (_read("/proc/cpuinfo") or "").split("\n\n")
@@ -200,21 +232,56 @@ def _scan_cpu():
             k, v = line.split(":", 1)
             first[k.strip()] = v.strip()
     ncpu = sum(1 for b in blocks if b.strip() and "processor" in b)
-    info["Vendor"] = first.get("vendor_id")
-    info["Model"] = first.get("model name") or first.get("Processor")
-    if first.get("cpu family"):
-        info["Family/Model/Stepping"] = (
-            f"{first.get('cpu family')} / {first.get('model')} / {first.get('stepping')}")
-    if first.get("microcode"):
-        info["Microcode"] = first["microcode"]
+    flagset, watch = "", ()
+    if first.get("CPU implementer"):
+        # aarch64: decode MIDR per core; big.LITTLE shows every distinct cluster
+        clusters = []
+        for b in blocks:
+            kv = {}
+            for line in b.splitlines():
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    kv[k.strip()] = v.strip()
+            if "CPU part" not in kv:
+                continue
+            key = (_hexnorm(kv.get("CPU implementer")), _hexnorm(kv["CPU part"]))
+            label = _ARM_CORES.get(key) or \
+                f"{_ARM_IMPL.get(key[0], 'ARM')} part {kv['CPU part']}"
+            if (label, key) not in clusters:
+                clusters.append((label, key))
+        impl = _hexnorm(first.get("CPU implementer"))
+        info["Vendor"] = _ARM_IMPL.get(impl)
+        info["Model"] = ", ".join(l for l, _ in clusters) \
+            or first.get("model name")
+        arch = first.get("CPU architecture")
+        if arch:
+            info["ARM Architecture"] = f"ARMv{arch}-A" if int(arch) >= 7 \
+                else f"ARMv{arch}"
+        if clusters:
+            info["MIDR"] = "; ".join(f"{l} [{i}:{p}]" for l, (i, p) in clusters)
+        flagset = first.get("Features", "")
+        watch = ("fp", "asimd", "aes", "vaes", "sha1", "sha2", "sha3", "sha512",
+                 "sm3", "sm4", "crc32", "atomics", "fphp", "asimdhp", "asimddp",
+                 "asimdrdm", "jscvt", "fcma", "dcpop", "dit", "i8mm", "bf16",
+                 "sve", "sve2", "paca", "pacg")
+    elif first.get("vendor_id") or first.get("model name"):
+        # x86-64
+        info["Vendor"] = first.get("vendor_id")
+        info["Model"] = first.get("model name") or first.get("Processor")
+        if first.get("cpu family"):
+            info["Family/Model/Stepping"] = (
+                f"{first.get('cpu family')} / {first.get('model')} / {first.get('stepping')}")
+        if first.get("microcode"):
+            info["Microcode"] = first["microcode"]
+        flagset = first.get("flags", "")
+        watch = ("mmx", "sse", "sse2", "sse4_1", "sse4_2", "avx", "avx2",
+                 "avx512f", "avx_vnni", "avx512_vnni", "fma", "aes", "vaes",
+                 "sha_ni", "vmx", "svm", "sgx", "tdx", "amx_tile", "amx_int8",
+                 "amx_bf16")
     info["Logical CPUs"] = str(ncpu)
-    if first.get("flags"):
-        flags = first["flags"].split()
-        interesting = [x for x in ("mmx", "sse", "sse2", "sse4_1", "sse4_2",
-                                   "avx", "avx2", "avx512f", "avx_vnni", "avx512_vnni",
-                                   "fma", "aes", "vaes", "sha_ni", "vmx", "svm",
-                                   "sgx", "tdx", "amx_tile", "amx_int8", "amx_bf16")
-                       if x in flags]
+    if flagset:
+        flags = flagset.split()
+        interesting = [x for x in watch if x in flags]
         info["Feature Flags"] = ", ".join(interesting) if interesting else None
         info["Total Flags"] = str(len(flags))
     # topology + caches
@@ -365,7 +432,7 @@ def _scan_net():
     out = []
     for iface in sorted(glob.glob("/sys/class/net/*")):
         name = os.path.basename(iface)
-        if name == "lo":
+        if name == "lo" or name == "bonding_masters":
             continue
         d = {"Interface": name}
         d["MAC"] = _read(f"{iface}/address")
@@ -375,9 +442,10 @@ def _scan_net():
         sp = _read_int(f"{iface}/speed")
         if sp and sp > 0:
             d["Link Speed"] = f"{sp} Mb/s"
-        drv = _basename_link(f"{iface}/device/driver")
-        if drv:
-            d["Driver"] = drv
+        if os.path.islink(f"{iface}/device/driver"):
+            drv = _basename_link(f"{iface}/device/driver")
+            if drv:
+                d["Driver"] = drv
         virt = os.path.exists(f"{iface}/device") is False
         if virt:
             d["Kind"] = "virtual"
@@ -417,7 +485,8 @@ def _scan_pci():
 # ---------------------------------------------------------------- sensors
 
 def _fmt_hwmon_group(chip, path):
-    if chip in ("k10temp", "coretemp", "cpu_thermal", "zenpower", "acpitz"):
+    if chip in ("k10temp", "coretemp", "cpu_thermal", "zenpower", "acpitz",
+                "qcom_tsens", "soc_thermal", "core_thermal", "thermal_hwmon"):
         return "CPU"
     if chip in ("amdgpu", "nvidia", "i915", "xe"):
         return "GPU"
@@ -565,7 +634,7 @@ def _net_io(out, prev, interval):
         return
     for iface in sorted(glob.glob("/sys/class/net/*")):
         name = os.path.basename(iface)
-        if name == "lo":
+        if name == "lo" or name == "bonding_masters":
             continue
         rx = _read_int(f"{iface}/statistics/rx_bytes")
         tx = _read_int(f"{iface}/statistics/tx_bytes")

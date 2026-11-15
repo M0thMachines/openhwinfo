@@ -1,6 +1,10 @@
 # openhwinfo
 
-HWiNFO64-style hardware information & sensor utility for **Linux x86-64 (Intel/AMD)**.
+HWiNFO64-style hardware information & sensor utility for **Linux x86-64 (Intel/AMD)
+and ARM64** (Raspberry Pi 3+/4/5, NVIDIA Jetson, Ampere, Qualcomm Oryon/Snapdragon,
+AWS Graviton, Apple Silicon Linux…). Pure Python 3.8+ stdlib, so the same package
+runs on any arch; the CPU layer decodes ARM MIDR (implementer/part → Cortex/Neoverse/
+Oryon names, big.LITTLE clusters, `Features` ISA flags).
 Two frontends sharing one collector core: **PyQt5 GUI** and **rich terminal TUI**,
 plus headless `scan`/`sensors` modes for SSH sessions and benchmark runs.
 
@@ -15,7 +19,7 @@ python3 -m ohi sensors --seconds 300 --csv run.csv   # headless logging for benc
 Run as **root** to unlock DIMM SPD (dmidecode), SMART details, disk serials.
 Non-root degrades gracefully — nothing crashes.
 
-## Install (Debian/Ubuntu)
+## Install (Debian/Ubuntu, amd64 or arm64)
 ```
 sudo ./install.sh     # installs python3-pyqt5 python3-rich dmidecode smartmontools
 ```
@@ -29,6 +33,7 @@ sudo ./install.sh     # installs python3-pyqt5 python3-rich dmidecode smartmonto
 | CSV logging / snapshot / text report | ✅ |
 | Motherboard sensors via hwmon (IT87/NUVOTON etc: temps, voltages, fans, pumps) | ✅ |
 | CPU: usage per core, speed, temp (k10temp/coretemp/zenpower), cache, flags, topology | ✅ |
+| CPU ARM64: MIDR core decode (big.LITTLE), ARMv8/v9 arch, SVE/SME/NEON flags | ✅ |
 | Memory usage + DIMM SPD (root) | ✅ |
 | NVIDIA sensors (nvidia-smi) + AMD/Intel GPU via drm hwmon | ✅ |
 | NVMe temps, disk I/O rates, SMART basics (root) | ✅ |
@@ -41,7 +46,7 @@ sudo ./install.sh     # installs python3-pyqt5 python3-rich dmidecode smartmonto
 1. RAPL power sensors (root, `/dev/cpu/*/msr`), per-core P-states via `turbostat`
 2. Sensor alerts + tray icon (PyQt) 
 3. JSON/HTTP sensor export for benchmark pipelines
-4. ARM / other arches
+4. ~~ARM / other arches~~ ✅ v0.2 (aarch64 verified: MIDR decode + full stack in arm64 LXC)
 
 ## Layout
 ```
