@@ -8,6 +8,10 @@ Oryon names, big.LITTLE clusters, `Features` ISA flags).
 Two frontends sharing one collector core: **PyQt5 GUI** and **rich terminal TUI**,
 plus headless `scan`/`sensors` modes for SSH sessions and benchmark runs.
 
+**Latest release: [v0.2.0](https://github.com/M0thMachines/openhwinfo/releases/latest)**
+· source: [github.com/M0thMachines/openhwinfo](https://github.com/M0thMachines/openhwinfo)
+· changes: [CHANGELOG.md](CHANGELOG.md)
+
 ## Usage
 ```
 python3 -m ohi gui              # graphical main window (summary tree + sensors + graphs)
@@ -20,11 +24,22 @@ Run as **root** to unlock DIMM SPD (dmidecode), SMART details, disk serials.
 Non-root degrades gracefully — nothing crashes.
 
 ## Install (Debian/Ubuntu, amd64 or arm64)
+From the latest release tarball (evergreen URL — always the newest release):
 ```
-sudo ./install.sh     # installs python3-pyqt5 python3-rich dmidecode smartmontools
+curl -fsSL -o openhwinfo.tar.gz \
+  https://github.com/M0thMachines/openhwinfo/releases/latest/download/openhwinfo-latest.tar.gz
+tar xzf openhwinfo.tar.gz && cd openhwinfo && sudo ./install.sh
 ```
+Or clone the source:
+```
+git clone https://github.com/M0thMachines/openhwinfo
+cd openhwinfo && sudo ./install.sh
+```
+`install.sh` installs python3-pyqt5 python3-rich dmidecode smartmontools pciutils
+usbutils, copies the package to /opt/openhwinfo, and adds an `openhwinfo` launcher
+plus desktop entry.
 
-## HWiNFO feature parity (v0.1)
+## HWiNFO feature parity (v0.2)
 | HWiNFO feature | status |
 |---|---|
 | System summary tree (board/BIOS/CPU/RAM/GPU/storage/net/USB/PCI) | ✅ |
