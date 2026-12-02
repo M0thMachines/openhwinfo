@@ -2,6 +2,31 @@
 
 All notable changes, newest first. GitHub Release notes mirror the matching entry.
 
+## [v0.3.0] — 2026-12-02 — HWiNFO parity: power, alerts, export, PCIe
+### Added
+- **Intel RAPL power sensors** via `/dev/cpu/*/msr` (root): Package / Cores (PP0) /
+  DRAM / Platform power (W), energy-to-date and configured power limits. Units and
+  counters are probed; module self-disables cleanly on AMD CPUs, VMs and containers
+  (verified on a real AMD host: MSR plumbing reads TSC, unsupported MSRs disable it
+  with zero crashes and zero fake sensors).
+- **Per-core current P-state**: `CPU Current Ratio` per core from `MSR_PERF_STATUS`
+  where exposed; skipped when cpufreq already reports it (no duplicates).
+- **Threshold alerts engine** (`ohi alerts`): JSON rules with `name`/`group`/`unit`
+  globs + `min`/`max`, hysteresis, single-shot edge per violation, events appended to
+  `openhwinfo_alerts.log`. Rule file search: `$OPENHWINFO_ALERTS`,
+  `./openhwinfo_alerts.json`, `~/.config/openhwinfo/alerts.json`,
+  `/etc/openhwinfo/alerts.json`; `alerts --init` writes examples. Wired into
+  `sensors --alerts` and the GUI (statusbar + tray popup + title alert count).
+- **System tray icon + alert popups** in the GUI (gauge icon, Show/Hide/Quit menu).
+- **HTTP sensor export** (`ohi serve --host --port --interval`): `/sensors.json`,
+  `/sensors.csv`, `/scan.json`, `/healthz`, CORS enabled — feeds benchmark
+  pipelines and web dashboards directly.
+- **PCIe link report** in `scan`: current vs max speed/width per device, exposing
+  down-negotiated links (e.g. GPU idling at 2.5 GT/s x4 vs max 16 GT/s x16).
+### Fixed
+- Default alert rule is unit-scoped (`°C`), so it can no longer fire on CPU
+  frequency (MHz) sensors.
+
 ## [v0.2.0] — 2026-11-14 — ARM64
 
 ### Added

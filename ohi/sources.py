@@ -480,7 +480,25 @@ def _scan_usb():
 
 def _scan_pci():
     out = _run(["lspci", "-nn"])
-    return out.strip().splitlines() if out else []
+    lines = out.strip().splitlines() if out else []
+    links = []
+    for d in sorted(glob.glob("/sys/bus/pci/devices/*")):
+        spd = _read(f"{d}/current_link_speed")
+        if not spd:
+            continue
+        wid = _read(f"{d}/current_link_width") or "?"
+        mspd = _read(f"{d}/max_link_speed") or "?"
+        mwid = _read(f"{d}/max_link_width") or "?"
+        ven = _read(f"{d}/vendor") or "?"
+        dev = _read(f"{d}/device") or "?"
+        links.append(f"{os.path.basename(d)}: {spd.strip()} x{wid.strip()} "
+                     f"(max {mspd.strip()} x{mwid.strip()}) "
+                     f"vendor {ven} device {dev}")
+    if links:
+        if lines:
+            lines += ["", "PCIe link status (current vs max):"]
+        lines += links
+    return lines
 
 # ---------------------------------------------------------------- sensors
 
@@ -724,4 +742,16 @@ def sensors(tick, prev, interval):
     _net_io(out, prev, interval)
     _gpu_sensors(out, tick)
     _battery_sensors(out)
+    _msr_sensors(out)
     return out
+
+
+def _msr_sensors(out):
+    """Intel RAPL power + real per-core P-states; self-disables when
+    MSRs are absent/stubbed (AMD, containers, most VMs)."""
+    try:
+        from . import msr
+        cpufreq_present = any(k.endswith(":freq") for k in out)
+        msr.collect(out, skip_core_freq=cpufreq_present)
+    except Exception:
+        pass

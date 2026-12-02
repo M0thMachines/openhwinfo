@@ -34,6 +34,19 @@ def main(argv=None):
     p_sen.add_argument("--seconds", type=float, default=10.0)
     p_sen.add_argument("--interval", type=float, default=1.0)
     p_sen.add_argument("--csv", metavar="FILE", help="log CSV at every tick")
+    p_sen.add_argument("--alerts", action="store_true",
+                       help="threshold alerts (config: openhwinfo_alerts.json)")
+
+    p_srv = sub.add_parser(
+        "serve", help="HTTP export: /scan.json /sensors.json /sensors.csv")
+    p_srv.add_argument("--host", default="0.0.0.0")
+    p_srv.add_argument("--port", type=int, default=18080)
+    p_srv.add_argument("--interval", type=float, default=1.0)
+
+    p_alert = sub.add_parser("alerts", help="alert threshold config helper")
+    p_alert.add_argument("--init", action="store_true",
+                         help="write an example openhwinfo_alerts.json")
+    p_alert.add_argument("--file", default="openhwinfo_alerts.json")
 
     args = ap.parse_args(argv)
 
@@ -71,6 +84,21 @@ def main(argv=None):
                if args.log else None)
         return run_gui(args.interval, log, shot=args.shot)
 
+    if args.cmd == "serve":
+        from .serve import run_serve
+        return run_serve(args.host, args.port, args.interval)
+
+    if args.cmd == "alerts":
+        from . import alerts
+        if args.init:
+            print(f"example config written: {alerts.init_config(args.file)}")
+        else:
+            rules = alerts.load()
+            print(f"{len(rules)} active alert rule(s):")
+            for r in rules:
+                print(f"  {r}")
+        return 0
+
     if args.cmd == "sensors":
         from .logging_csv import CsvLogger, snapshot_csv
         from .sampler import Sampler
@@ -79,11 +107,17 @@ def main(argv=None):
         log = CsvLogger(args.csv) if args.csv else None
         if log:
             log.start()
+        eng = None
+        if args.alerts:
+            from .alerts import AlertEngine
+            eng = AlertEngine()
         end = time.time() + args.seconds
         while time.time() < end:
             s.update()
             if log:
                 log.log(s)
+            if eng:
+                eng.report_events(eng.check(s))
             time.sleep(args.interval)
         if log:
             log.stop()

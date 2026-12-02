@@ -8,13 +8,15 @@ import sys
 import time
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QColor, QFont, QPainter, QPen
+from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView,
-    QLabel, QMainWindow, QMenu, QSplitter, QTableWidget, QTableWidgetItem,
-    QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QAction)
+    QLabel, QMainWindow, QMenu, QSplitter, QSystemTrayIcon, QTableWidget,
+    QTableWidgetItem, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+    QWidget, QAction)
 
 from . import report
+from .alerts import AlertEngine
 from .logging_csv import CsvLogger, snapshot_csv
 from .sampler import Sampler
 
@@ -94,6 +96,9 @@ class MainWindow(QMainWindow):
         self.log = CsvLogger(log_path) if log_path else None
         self.tick_rows = {}     # sid -> table row
         self.row_sids = []
+        self.tray = None        # set by run_gui when a tray is available
+        self.alerts = AlertEngine()
+        self.n_alerts = 0
 
         splitter = QSplitter(Qt.Horizontal)
         self.tree = QTreeWidget()
@@ -233,6 +238,16 @@ class MainWindow(QMainWindow):
             f"{'root' if _is_root() else 'non-root (some sources hidden)'} | "
             f"{time.strftime('%H:%M:%S')}")
         self.graphs.update()
+        # threshold alerts → status bar + tray popup + alerts log
+        events = self.alerts.check(self.sampler)
+        for ev in events:
+            txt = self.alerts.text(ev)
+            self.n_alerts += 1
+            self.status.showMessage(f"ALERT ({self.n_alerts}): {txt}", 8000)
+            if self.tray is not None and self.tray.isVisible():
+                self.tray.showMessage("openhwinfo alert", txt,
+                                      QSystemTrayIcon.Warning, 6000)
+            self.alerts.report_events([ev])
 
     def _sel_changed(self):
         sids = []
@@ -251,10 +266,45 @@ def _is_root():
         return False
 
 
+def _make_icon():
+    """Simple gauge-style tray/window icon (no external assets)."""
+    pm = QPixmap(32, 32)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setBrush(QColor("#1f6feb"))
+    p.setPen(Qt.NoPen)
+    p.drawEllipse(2, 2, 28, 28)
+    p.setPen(QPen(QColor("white"), 3))
+    p.drawArc(7, 7, 18, 18, 60 * 16, 260 * 16)
+    p.drawLine(16, 16, 22, 10)
+    p.end()
+    return QIcon(pm)
+
+
 def run_gui(interval=1.0, log=None, shot=None, ticks=4):
     app = QApplication(sys.argv)
+    app.setWindowIcon(_make_icon())
     win = MainWindow(interval, log)
     win.show()
+    # system tray (HWiNFO-style): popup alerts + menu, when a tray exists
+    try:
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            tray = QSystemTrayIcon(_make_icon(), app)
+            menu = QMenu()
+            menu.addAction("Show", win.showNormal)
+            menu.addAction("Hide", win.hide)
+            menu.addSeparator()
+            menu.addAction("Quit", app.quit)
+            tray.setContextMenu(menu)
+            tray.setToolTip("openhwinfo — hardware sensors")
+            tray.activated.connect(
+                lambda reason: win.showNormal()
+                if reason == QSystemTrayIcon.Trigger else None)
+            tray.show()
+            win.tray = tray
+    except Exception:
+        pass
     # preselect hottest-looking temperature sensors for an immediate graph
     def preselect():
         win.sampler.update()

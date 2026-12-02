@@ -8,7 +8,7 @@ Oryon names, big.LITTLE clusters, `Features` ISA flags).
 Two frontends sharing one collector core: **PyQt5 GUI** and **rich terminal TUI**,
 plus headless `scan`/`sensors` modes for SSH sessions and benchmark runs.
 
-**Latest release: [v0.2.0](https://github.com/M0thMachines/openhwinfo/releases/latest)**
+**Latest release: [v0.3.0](https://github.com/M0thMachines/openhwinfo/releases/latest)**
 · source: [github.com/M0thMachines/openhwinfo](https://github.com/M0thMachines/openhwinfo)
 · changes: [CHANGELOG.md](CHANGELOG.md)
 
@@ -19,6 +19,9 @@ python3 -m ohi tui              # live terminal dashboard (l=log, g=graph, r=rep
 python3 -m ohi scan --json      # one-shot hardware summary (JSON)
 python3 -m ohi scan --report r.txt --csv s.csv
 python3 -m ohi sensors --seconds 300 --csv run.csv   # headless logging for benches
+python3 -m ohi sensors --alerts        # + threshold alerts (openhwinfo alerts --init)
+python3 -m ohi serve --port 18080      # HTTP: /sensors.json /sensors.csv /scan.json
+python3 -m ohi alerts --init           # create example alert rules (JSON)
 ```
 Run as **root** to unlock DIMM SPD (dmidecode), SMART details, disk serials.
 Non-root degrades gracefully — nothing crashes.
@@ -39,7 +42,7 @@ cd openhwinfo && sudo ./install.sh
 usbutils, copies the package to /opt/openhwinfo, and adds an `openhwinfo` launcher
 plus desktop entry.
 
-## HWiNFO feature parity (v0.2)
+## HWiNFO feature parity (v0.3)
 | HWiNFO feature | status |
 |---|---|
 | System summary tree (board/BIOS/CPU/RAM/GPU/storage/net/USB/PCI) | ✅ |
@@ -54,20 +57,29 @@ plus desktop entry.
 | NVMe temps, disk I/O rates, SMART basics (root) | ✅ |
 | Network throughput, links | ✅ |
 | Battery sensors | ✅ |
-| Tray icon, popups/alerts, shared-memory sensor API | ❌ roadmap |
-| Per-core MSR power (RAPL/tdpsensor via `/dev/cpu/*/msr`), PCIe/SVID deep decode | ❌ roadmap |
+| PCIe link speed/width current vs max per device | ✅ v0.3 |
+| Package/core/DRAM power (Intel RAPL, root) | ✅ v0.3 (graceful on AMD/VM) |
+| Per-core current P-state ratio (Intel MSR, root) | ✅ v0.3 (graceful on AMD/VM) |
+| Threshold alerts (JSON rules, edges + hysteresis, log) | ✅ v0.3 |
+| Tray icon + alert popups (GUI) | ✅ v0.3 |
+| HTTP/JSON sensor export for pipelines/dashboards | ✅ v0.3 (`ohi serve`) |
+| SVID deep decode, shared-memory sensor API, fan control | ❌ roadmap |
 
 ## Roadmap
-1. RAPL power sensors (root, `/dev/cpu/*/msr`), per-core P-states via `turbostat`
-2. Sensor alerts + tray icon (PyQt) 
-3. JSON/HTTP sensor export for benchmark pipelines
+1. ~~RAPL power sensors (root, `/dev/cpu/*/msr`), per-core P-states~~ ✅ v0.3 (Intel; AMD CPUs expose no RAPL MSRs — module self-disables)
+2. ~~Sensor alerts + tray icon (PyQt)~~ ✅ v0.3
+3. ~~JSON/HTTP sensor export for benchmark pipelines~~ ✅ v0.3 (`ohi serve`)
 4. ~~ARM / other arches~~ ✅ v0.2 (aarch64 verified: MIDR decode + full stack in arm64 LXC)
+5. AMD power via `amdgpu`/`k10temp` power inputs where exposed; SVID/VR decode; shared-memory sensor API
 
 ## Layout
 ```
 ohi/sources.py   collectors (scan + sensors) — pure python + sysfs + shell tools
 ohi/sampler.py   tick loop, history (30 min), running min/avg/max
+ohi/msr.py       Intel RAPL power + per-core P-state via /dev/cpu/*/msr (root)
+ohi/alerts.py    threshold rules (JSON), edge detect + hysteresis, log
+ohi/serve.py     HTTP export: /sensors.json /sensors.csv /scan.json
 ohi/tui.py       rich Live dashboard
-ohi/gui.py       PyQt5 window: summary tree | sensor table | graph grid
+ohi/gui.py       PyQt5 window: summary tree | sensor table | graph grid | tray alerts
 ohi/logging_csv.py, ohi/report.py   logging & exports
 ```
