@@ -29,6 +29,8 @@ def main(argv=None):
     p_gui.add_argument("--shot", metavar="FILE",
                        help="screenshot the window after a few ticks and exit "
                             "(headless test)")
+    p_gui.add_argument("--ticks", type=int, default=4,
+                       help="with --shot: number of 1 s ticks before capture")
 
     p_sen = sub.add_parser("sensors", help="headless: sample N seconds, print table")
     p_sen.add_argument("--seconds", type=float, default=10.0)
@@ -82,7 +84,7 @@ def main(argv=None):
         from .gui import run_gui
         log = (f"openhwinfo_log_{time.strftime('%Y%m%d_%H%M%S')}.csv"
                if args.log else None)
-        return run_gui(args.interval, log, shot=args.shot)
+        return run_gui(args.interval, log, shot=args.shot, ticks=args.ticks)
 
     if args.cmd == "serve":
         from .serve import run_serve

@@ -2,6 +2,23 @@
 
 All notable changes, newest first. GitHub Release notes mirror the matching entry.
 
+## [v0.6.0] — 2026-12-03 — modern dark GUI theme
+### Changed
+- **GUI restyled** to match HWiNFO64 / modern system-info tools:
+  - Custom dark palette (Fusion + stylesheet): slate panels, rounded
+    borders, styled header sections, slim scrollbars, themed tooltips.
+  - Header bar with app title, version chip, root/non-root chip and flat
+    action buttons (Save report / Save CSV / Rescan / Start logging);
+    menu bar hidden (actions + shortcuts kept).
+  - **Summary card** above the tree: OS, Kernel, CPU, logical CPUs, GPU,
+    RAM, Board headline facts.
+  - Sensor table is now **grouped** with section header rows
+    (CPU / MEMORY / MAINBOARD / GPU …), unit folded into each value
+    column, monospace right-aligned numbers, temperature values tinted
+    amber ≥75 °C and red ≥90 °C, alternating row stripes.
+  - History graphs draw **filled area curves**, avg added to the
+    per-graph header, hottest sensors auto-selected ~2 s after launch.
+
 ## [v0.5.0] — 2026-12-02 — SMART deep decode + PWM duty
 ### Added
 - **SMART deep decode** in `scan`/report (root, smartctl `-j -x`):

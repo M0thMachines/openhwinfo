@@ -1,27 +1,96 @@
-"""PyQt5 GUI: HWiNFO-style main window.
+"""PyQt5 GUI: HWiNFO-style main window, modern dark theme.
 
-Left:  system summary tree (scan)
-Right: live sensor table (value / min / avg / max) + history graphs below
-Toolbar/menu: CSV logging, report export, CSV snapshot, rescan.
+Left:  summary card (OS/CPU/GPU/RAM) + system summary tree (scan)
+Right: grouped live sensor table (value / min / avg / max, unit inline) +
+       history graphs below
+Header bar: app title + Log / Report / Save CSV / Rescan actions.
 """
 import sys
 import time
 
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PyQt5.QtCore import QPoint, QRect, Qt, QTimer
+from PyQt5.QtGui import (QBrush, QColor, QFont, QIcon, QPainter, QPalette,
+                         QPen, QPixmap)
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView,
-    QLabel, QMainWindow, QMenu, QSplitter, QSystemTrayIcon, QTableWidget,
-    QTableWidgetItem, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-    QWidget, QAction)
+    QAbstractItemView, QApplication, QFileDialog, QFrame, QGridLayout,
+    QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu, QPushButton,
+    QSplitter, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTreeWidget,
+    QTreeWidgetItem, QVBoxLayout, QWidget, QAction)
 
-from . import report
+from . import __version__, report
 from .alerts import AlertEngine
 from .logging_csv import CsvLogger, snapshot_csv
 from .sampler import Sampler
 
 CURVE_COLORS = ["#ffd75e", "#5ec8ff", "#7dff9e", "#ff7d7d", "#d77dff",
                 "#ffb35e", "#5effe0", "#ff5ea8"]
+
+BG = "#151a21"
+PANEL = "#1b222c"
+GRID = "#2a3542"
+TXT = "#d7dee8"
+MUTED = "#94a2b3"
+ACCENT = "#4d9fff"
+GOLD = "#d2a23c"
+HOT = "#ff5e5e"
+WARM = "#ffab5e"
+
+THEME = f"""
+QMainWindow, QWidget {{ background: {BG}; color: {TXT};
+    font-family: 'DejaVu Sans', sans-serif; font-size: 13px; }}
+QMenuBar, QMenuBar::item {{ background: {BG}; color: {MUTED}; }}
+QMenu {{ background: {PANEL}; border: 1px solid {GRID}; }}
+QMenu::item:selected {{ background: #2b3a4d; }}
+#topbar {{ background: {PANEL}; border-bottom: 1px solid {GRID}; }}
+#apptitle {{ color: {ACCENT}; font-size: 16px; font-weight: bold; }}
+#appver  {{ color: {MUTED}; font-size: 12px; }}
+QPushButton {{ background: #24303e; color: {TXT}; border: 1px solid {GRID};
+    border-radius: 5px; padding: 5px 14px; }}
+QPushButton:hover {{ background: #2c3a4c; border-color: {ACCENT}; }}
+QPushButton:checked {{ background: #1f3d5c; border-color: {ACCENT};
+    color: {ACCENT}; }}
+QFrame#card {{ background: {PANEL}; border: 1px solid {GRID};
+    border-radius: 8px; }}
+QLabel#cardlabel {{ color: {MUTED}; font-size: 11px; }}
+QLabel#cardvalue {{ color: {TXT}; font-size: 12px; }}
+QTreeWidget, QTableWidget {{ background: {PANEL}; border: 1px solid {GRID};
+    border-radius: 6px; alternate-background-color: #1e2733; }}
+QTreeWidget::item, QTableWidget::item {{ padding: 2px 4px; }}
+QTreeWidget::item:selected, QTableWidget::item:selected {{
+    background: #26415c; color: #ffffff; }}
+QHeaderView::section {{ background: {PANEL}; color: {MUTED};
+    border: none; border-bottom: 1px solid {GRID}; padding: 5px 6px;
+    font-weight: bold; }}
+QTableWidget QTableCornerButton::section {{ background: {PANEL};
+    border: none; }}
+QStatusBar {{ background: {PANEL}; color: {MUTED};
+    border-top: 1px solid {GRID}; }}
+QStatusBar::item {{ border: none; }}
+QSplitter::handle {{ background: {BG}; }}
+QScrollBar:vertical {{ background: {PANEL}; width: 10px; }}
+QScrollBar::handle:vertical {{ background: #33414f; border-radius: 4px;
+    min-height: 24px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QToolTip {{ background: {PANEL}; color: {TXT}; border: 1px solid {ACCENT}; }}
+"""
+
+
+def _apply_theme(app):
+    app.setStyle("Fusion")
+    pal = QPalette()
+    pal.setColor(QPalette.Window, QColor(BG))
+    pal.setColor(QPalette.Base, QColor(PANEL))
+    pal.setColor(QPalette.AlternateBase, QColor("#1e2733"))
+    pal.setColor(QPalette.Text, QColor(TXT))
+    pal.setColor(QPalette.WindowText, QColor(TXT))
+    pal.setColor(QPalette.Button, QColor(PANEL))
+    pal.setColor(QPalette.ButtonText, QColor(TXT))
+    pal.setColor(QPalette.Highlight, QColor("#26415c"))
+    pal.setColor(QPalette.HighlightedText, QColor("#ffffff"))
+    pal.setColor(QPalette.ToolTipBase, QColor(PANEL))
+    pal.setColor(QPalette.ToolTipText, QColor(TXT))
+    app.setPalette(pal)
+    app.setStyleSheet(THEME)
 
 
 class SensorGraphs(QWidget):
@@ -31,7 +100,7 @@ class SensorGraphs(QWidget):
         super().__init__()
         self.sampler = sampler
         self.selected = []          # sids
-        self.setMinimumHeight(240)
+        self.setMinimumHeight(340)
         self.setFont(QFont("Monospace", 8))
 
     def set_selection(self, sids):
@@ -41,12 +110,13 @@ class SensorGraphs(QWidget):
     def paintEvent(self, ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-        p.fillRect(0, 0, w, h, QColor("#0d1117"))
+        w, h = self.width(), self.height() - 8      # bottom breathing room
+        p.fillRect(0, 0, w, h + 8, QColor(PANEL))
         sel = [self.sampler.sensors[s] for s in self.selected
-               if s in self.sampler.sensors and len(self.sampler.sensors[s].history) > 1]
+               if s in self.sampler.sensors
+               and len(self.sampler.sensors[s].history) > 1]
         if not sel:
-            p.setPen(QColor("#8b949e"))
+            p.setPen(QColor(MUTED))
             p.drawText(self.rect(), Qt.AlignCenter,
                        "select sensors in the table to plot history")
             return
@@ -59,76 +129,188 @@ class SensorGraphs(QWidget):
             vmax = max(vals)
             if vmax - vmin < 1e-9:
                 vmax = vmin + 1
-            # frame + gridlines
-            p.setPen(QPen(QColor("#21303f"), 1, Qt.DotLine))
+            p.setPen(QPen(QColor(GRID), 1, Qt.DotLine))
             for gy in (0.25, 0.5, 0.75):
                 yy = y0 + row_h * gy
                 p.drawLine(0, int(yy), w, int(yy))
-            p.setPen(QPen(QColor("#33414f")))
+            p.setPen(QPen(QColor("#35424f"), 1))
             p.drawRect(0, y0, w - 1, row_h - 2)
-            # curve
-            p.setPen(QPen(color, 1.4))
             n = len(vals)
             step = (w - 2) / max(1, n - 1)
-            prev = None
+            pts = []
+            top = y0 + 24          # reserved label band above the curve
             for j, v in enumerate(vals):
                 x = 1 + j * step
-                y = y1 - 1 - (v - vmin) / (vmax - vmin) * (row_h - 8) - 3
-                if prev:
-                    p.drawLine(int(prev[0]), int(prev[1]), int(x), int(y))
-                prev = (x, y)
-            # labels
+                y = y1 - 3 - (v - vmin) / (vmax - vmin) * (row_h - 30)
+                if y < top:
+                    y = top
+                pts.append((x, y))
+            area = QColor(color)
+            area.setAlpha(75)
+            p.setBrush(QBrush(area))
+            p.setPen(Qt.NoPen)
+            poly = pts + [(w - 2, y1 - 2), (1, y1 - 2)]
+            p.drawPolygon([QPoint(int(x), int(y)) for x, y in poly])
+            p.setPen(QPen(color, 1.4))
+            p.setBrush(Qt.NoBrush)
+            for j in range(1, len(pts)):
+                p.drawLine(int(pts[j - 1][0]), int(pts[j - 1][1]),
+                           int(pts[j][0]), int(pts[j][1]))
             p.setPen(color)
-            label = f"{s.name}  {s.fmt()}{s.unit_str}"
-            p.drawText(4, y0 + 11, label)
-            p.setPen(QColor("#8b949e"))
-            p.drawText(w - 150, y0 + 11,
-                       f"max {s.fmt(s.vmax)}  min {s.fmt(s.vmin)}")
+            p.drawText(6, y0 + 13, f"{s.name}  {s.fmt()}{s.unit_str}")
+            p.setPen(QColor(MUTED))
+            p.drawText(QRect(w - 340, y0, 330, 16),
+                       Qt.AlignRight | Qt.AlignVCenter,
+                       f"max {s.fmt(s.vmax)}   min {s.fmt(s.vmin)}   "
+                       f"avg {s.fmt(s.avg)}")
         p.end()
+
+
+class SummaryCard(QFrame):
+    """Top-left card: OS / CPU / GPU / RAM headline facts."""
+
+    FIELDS = (("OS", "Computer", ("Operating System", "OS", "Distribution")),
+              ("Kernel", "Computer", ("Kernel",)),
+              ("CPU", "Processor", ("Model", "Name")),
+              ("CPUs", "Processor", ("Logical CPUs", "Cores", "Threads")),
+              ("GPU", "Display / GPU", ("GPU", "Model", "Name")),
+              ("RAM", "Memory", ("Total RAM", "Total", "Size")),
+              ("Board", "Motherboard",
+               ("Manufacturer", "Product Name", "Board", "Name")))
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("card")
+        self.g = QGridLayout(self)
+        self.g.setContentsMargins(12, 8, 12, 8)
+        self.g.setHorizontalSpacing(18)
+        self.g.setVerticalSpacing(2)
+
+    def set_scan(self, node):
+        while self.g.count():
+            it = self.g.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        col = 0
+        for label, section, keys in self.FIELDS:
+            sec = node.get(section)
+            if isinstance(sec, list) and sec and isinstance(sec[0], dict):
+                sec = sec[0]
+            if not isinstance(sec, dict):
+                continue
+            val = None
+            for k in keys:
+                if sec.get(k):
+                    val = str(sec[k])
+                    break
+            if not val:
+                continue
+            lc = QLabel(label.upper())
+            lc.setObjectName("cardlabel")
+            vc = QLabel(val[:44])
+            vc.setObjectName("cardvalue")
+            f = QFont()
+            f.setBold(True)
+            vc.setFont(f)
+            self.g.addWidget(lc, 0, col * 2)
+            self.g.addWidget(vc, 1, col * 2)
+            col += 1
+        self.setVisible(col > 0)
 
 
 class MainWindow(QMainWindow):
     def __init__(self, interval=1.0, log_path=None):
         super().__init__()
         self.setWindowTitle("openhwinfo — System Summary")
-        self.resize(1280, 820)
+        self.resize(1380, 880)
         self.sampler = Sampler(interval)
         self.log = CsvLogger(log_path) if log_path else None
-        self.tick_rows = {}     # sid -> table row
         self.row_sids = []
         self.tray = None        # set by run_gui when a tray is available
         self.alerts = AlertEngine()
         self.n_alerts = 0
+        self._mono = QFont("Monospace", 9)
+
+        # ---- header bar
+        top = QWidget()
+        top.setObjectName("topbar")
+        lay = QHBoxLayout(top)
+        lay.setContentsMargins(14, 8, 14, 8)
+        lay.setSpacing(8)
+        title = QLabel("openhwinfo")
+        title.setObjectName("apptitle")
+        ver = QLabel(__version__)
+        ver.setObjectName("appver")
+        lay.addWidget(title)
+        lay.addWidget(ver)
+        lay.addStretch(1)
+        self.log_btn = QPushButton("Start logging")
+        self.log_btn.setCheckable(True)
+        self.log_btn.toggled.connect(self._toggle_log)
+        for text, slot in (("Save report", self._save_report),
+                           ("Save CSV", self._save_csv),
+                           ("Rescan", self._rescan)):
+            b = QPushButton(text)
+            b.clicked.connect(slot)
+            lay.addWidget(b)
+        lay.addWidget(self.log_btn)
+        chip = QLabel("root" if _is_root()
+                      else "non-root — some sources hidden")
+        chip.setObjectName("appver")
+        lay.addWidget(chip)
+
+        central = QWidget()
+        v = QVBoxLayout(central)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        v.addWidget(top)
 
         splitter = QSplitter(Qt.Horizontal)
+
+        left = QWidget()
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(8, 8, 4, 4)
+        lv.setSpacing(8)
+        self.card = SummaryCard()
+        lv.addWidget(self.card)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabel("System Summary")
         self.tree.setColumnCount(1)
-        splitter.addWidget(self.tree)
+        lv.addWidget(self.tree, 1)
+        splitter.addWidget(left)
 
         right = QSplitter(Qt.Vertical)
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(
-            ["Sensor", "Value", "Min", "Avg", "Max", "Unit"])
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        for c in range(1, 6):
-            self.table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeToContents)
+            ["Sensor", "Value", "Min", "Avg", "Max"])
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.Stretch)
+        for c in range(1, 5):
+            hdr.setSectionResizeMode(c, QHeaderView.ResizeToContents)
+            hi = self.table.horizontalHeaderItem(c)
+            hi.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.table.setMinimumWidth(560)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._sel_changed)
         right.addWidget(self.table)
 
         self.graphs = SensorGraphs(self.sampler)
         right.addWidget(self.graphs)
-        right.setSizes([460, 320])
+        right.setSizes([430, 350])
+        right.setStretchFactor(0, 3)
+        right.setStretchFactor(1, 2)
         splitter.addWidget(right)
-        splitter.setSizes([430, 850])
-        self.setCentralWidget(splitter)
+        splitter.setSizes([400, 940])
+        v.addWidget(splitter, 1)
+        self.setCentralWidget(central)
 
         self._build_menu()
         self.status = self.statusBar()
+        self.status.setFont(QFont("Monospace", 8))
 
         self.sampler.update()
         self._fill_tree(self.sampler.scan())
@@ -142,28 +324,32 @@ class MainWindow(QMainWindow):
     def _build_menu(self):
         m_file = self.menuBar().addMenu("&File")
         self.act_log = QAction("Start &logging", self, checkable=True)
-        self.act_log.triggered.connect(self._toggle_log)
-        for a in (self.act_log,
-                  QAction("Save &report…", self, triggered=self._save_report),
-                  QAction("Save sensor &snapshot CSV…", self, triggered=self._save_csv),
-                  QAction("&Rescan summary", self, triggered=self._rescan),
-                  QAction("&Quit", self, triggered=self.close)):
-            m_file.addAction(a)
-        tb = QToolBar("main")
-        tb.addAction(self.act_log)
-        self.addToolBar(tb)
+        self.act_log.toggled.connect(self._toggle_log)
+        m_file.addAction(self.act_log)
+        for txt, slot in (("Save &report…", self._save_report),
+                          ("Save sensor &snapshot CSV…", self._save_csv),
+                          ("&Rescan summary", self._rescan)):
+            m_file.addAction(QAction(txt, self, triggered=slot))
+        m_file.addSeparator()
+        m_file.addAction(QAction("&Quit", self, triggered=self.close))
+        self.menuBar().setVisible(False)   # header bar carries the actions
 
     # ---------- actions
     def _toggle_log(self, on):
-        if on:
+        if on and self.log is None:
             self.log = CsvLogger(
                 f"openhwinfo_log_{time.strftime('%Y%m%d_%H%M%S')}.csv")
             self.log.start()
-            self.act_log.setText("Stop logging")
-        elif self.log:
+        elif not on and self.log:
             self.log.stop()
             self.log = None
-            self.act_log.setText("Start logging")
+        txt = "Stop logging" if on else "Start logging"
+        if self.log_btn.isChecked() != on:
+            self.log_btn.setChecked(on)
+        if self.act_log.isChecked() != on:
+            self.act_log.setChecked(on)
+        self.log_btn.setText(txt)
+        self.act_log.setText(txt)
 
     def _save_report(self):
         path, _ = QFileDialog.getSaveFileName(
@@ -184,19 +370,26 @@ class MainWindow(QMainWindow):
     # ---------- content
     def _fill_tree(self, node, parent=None):
         self.tree.clear()
+        self.card.set_scan(node)
         self._add_tree(node, self.tree.invisibleRootItem())
         self.tree.expandToDepth(0)
 
     def _add_tree(self, node, parent):
+        bold = QFont()
+        bold.setBold(True)
         for k, v in node.items():
             item = QTreeWidgetItem([str(k)])
             if isinstance(v, dict):
-                item.setText(0, str(k))
+                item.setFont(0, bold)
+                item.setForeground(0, QColor(GOLD))
                 self._add_tree(v, item)
             elif isinstance(v, list):
+                item.setFont(0, bold)
+                item.setForeground(0, QColor(GOLD))
                 for e in v:
                     if isinstance(e, dict):
-                        sub = QTreeWidgetItem([", ".join(f"{kk}: {vv}" for kk, vv in e.items())])
+                        sub = QTreeWidgetItem(
+                            [", ".join(f"{kk}: {vv}" for kk, vv in e.items())])
                         item.addChild(sub)
                     else:
                         item.addChild(QTreeWidgetItem([str(e)]))
@@ -204,41 +397,77 @@ class MainWindow(QMainWindow):
                 item.setText(0, f"{k}: {v}")
             parent.addChild(item)
 
+    def _value_color(self, s):
+        if s.unit == "\u00b0C" and s.value is not None:
+            if s.value >= 90:
+                return HOT
+            if s.value >= 75:
+                return WARM
+        return None
+
+    def _rebuild_table(self):
+        sel = set()
+        for idx in self.table.selectionModel().selectedRows():
+            it = self.table.item(idx.row(), 0)
+            if it:
+                sid = it.data(Qt.UserRole)
+                if sid:
+                    sel.add(sid)
+        self.table.blockSignals(True)
+        self.table.setRowCount(0)
+        self.row_sids = []
+        row = 0
+        last_group = None
+        header_font = QFont()
+        header_font.setBold(True)
+        for sid in self.sampler.order:
+            s = self.sampler.sensors[sid]
+            if s.value is None:
+                continue
+            if s.group != last_group:
+                last_group = s.group
+                self.table.insertRow(row)
+                gh = QTableWidgetItem(f"  {s.group.upper()} ")
+                gh.setFlags(Qt.NoItemFlags)
+                gh.setBackground(QBrush(QColor("#223042")))
+                gh.setForeground(QBrush(QColor(GOLD)))
+                gh.setFont(header_font)
+                self.table.setItem(row, 0, gh)
+                self.table.setSpan(row, 0, 1, 5)
+                row += 1
+            self.table.insertRow(row)
+            short = s.name.split(": ", 1)[-1] if ": " in s.name else s.name
+            n = QTableWidgetItem(short)
+            n.setData(Qt.UserRole, sid)
+            n.setToolTip(f"{s.group} | {s.name}")
+            self.table.setItem(row, 0, n)
+            vcol = self._value_color(s)
+            for c, v in ((1, s.value), (2, s.vmin), (3, s.avg), (4, s.vmax)):
+                it = QTableWidgetItem(f"{s.fmt(v)} {s.unit_str}".strip())
+                it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                it.setFont(self._mono)
+                if c == 1 and vcol:
+                    it.setForeground(QBrush(QColor(vcol)))
+                elif c != 1:
+                    it.setForeground(QBrush(QColor(MUTED)))
+                self.table.setItem(row, c, it)
+            if sid in sel:
+                self.table.selectRow(row)
+            self.row_sids.append(sid)
+            row += 1
+        self.table.blockSignals(False)
+
     def _refresh(self):
         self.sampler.update()
         if self.log:
             self.log.log(self.sampler)
-        # table
-        for sid in self.sampler.order:
-            row = self.tick_rows.get(sid)
-            if row is None:
-                row = self.table.rowCount()
-                self.table.insertRow(row)
-                self.tick_rows[sid] = row
-                self.row_sids.append(sid)
-                s = self.sampler.sensors[sid]
-                g = QTableWidgetItem(s.group)
-                g.setForeground(QColor("#d2a23c"))
-                n = QTableWidgetItem(s.name)
-                n.setData(Qt.UserRole, sid)
-                self.table.setItem(row, 0, n)
-                self.table.setItem(row, 5, QTableWidgetItem(s.unit))
-                self.table.item(row, 0).setText(n.text())
-                self.table.item(row, 0).setData(Qt.DisplayRole, f"[{s.group}] {s.name}")
-            s = self.sampler.sensors[sid]
-            if s.value is None:
-                continue
-            it = self.table.item(row, 0)
-            unit = QTableWidgetItem(s.unit)
-            self.table.setItem(row, 5, unit)
-            for col, v in ((1, s.value), (2, s.vmin), (3, s.avg), (4, s.vmax)):
-                self.table.setItem(row, col, QTableWidgetItem(s.fmt(v)))
+        self._rebuild_table()
         self.status.showMessage(
             f"{self.sampler.tick} samples | {len(self.sampler.sensors)} sensors | "
             f"{'root' if _is_root() else 'non-root (some sources hidden)'} | "
             f"{time.strftime('%H:%M:%S')}")
         self.graphs.update()
-        # threshold alerts → status bar + tray popup + alerts log
+        # threshold alerts -> status bar + tray popup + alerts log
         events = self.alerts.check(self.sampler)
         for ev in events:
             txt = self.alerts.text(ev)
@@ -256,7 +485,8 @@ class MainWindow(QMainWindow):
             sid = it.data(Qt.UserRole) if it else None
             if sid:
                 sids.append(sid)
-        self.graphs.set_selection(sids)
+        if sids:
+            self.graphs.set_selection(sids)
 
 
 def _is_root():
@@ -272,7 +502,7 @@ def _make_icon():
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor("#1f6feb"))
+    p.setBrush(QColor(ACCENT))
     p.setPen(Qt.NoPen)
     p.drawEllipse(2, 2, 28, 28)
     p.setPen(QPen(QColor("white"), 3))
@@ -284,6 +514,7 @@ def _make_icon():
 
 def run_gui(interval=1.0, log=None, shot=None, ticks=4):
     app = QApplication(sys.argv)
+    _apply_theme(app)
     app.setWindowIcon(_make_icon())
     win = MainWindow(interval, log)
     win.show()
@@ -305,25 +536,28 @@ def run_gui(interval=1.0, log=None, shot=None, ticks=4):
             win.tray = tray
     except Exception:
         pass
-    # preselect hottest-looking temperature sensors for an immediate graph
+
+    # preselect hottest temperature sensors so graphs show immediately
     def preselect():
         win.sampler.update()
         temps = [sid for sid in win.sampler.order
-                 if win.sampler.sensors[sid].unit == "\u00b0C"]
-        win.graphs.set_selection(temps[:4])
-        for sid in temps[:4]:
-            row = win.tick_rows.get(sid)
-            if row is not None:
-                win.table.selectRow(row)
+                 if win.sampler.sensors[sid].unit == "\u00b0C"
+                 and win.sampler.sensors[sid].value is not None]
+        temps.sort(key=lambda sid: -(win.sampler.sensors[sid].value or 0))
+        win.graphs.set_selection(temps[:3])
+
     QTimer.singleShot(2200, preselect)
     if shot:
         state = {"n": 0}
 
         def snap():
             state["n"] += 1
-            if state["n"] >= ticks:
-                win.grab().save(shot)
-                app.quit()
+            if state["n"] < ticks:
+                return
+            if (win.status.currentMessage() or "").startswith("ALERT"):
+                return      # wait for an alert banner to expire first
+            win.grab().save(shot)
+            app.quit()
         t = QTimer()
         t.timeout.connect(snap)
         t.start(1000)
