@@ -2,6 +2,24 @@
 
 All notable changes, newest first. GitHub Release notes mirror the matching entry.
 
+## [v0.5.0] — 2026-12-02 — SMART deep decode + PWM duty
+### Added
+- **SMART deep decode** in `scan`/report (root, smartctl `-j -x`):
+  - NVMe: health, **wear %**, available spare %, **host writes/reads** (TB),
+    power-on hours, power cycles, unsafe shutdowns, media errors, error-log
+    entries, critical-warning code, temperature.
+  - ATA/SATA: attribute table decoded — reallocated/pending/uncorrectable
+    sectors, CRC errors, load cycles, head hours, wear indicators, total
+    writes; **SMART Attention** line flags any attribute that breached its
+    threshold or ever failed; **Self-Tests** summary (count + failures).
+- **Fan PWM duty sensors** (`pwm*` hwmon outputs) as % of `pwm*_max`, paired
+  to their `fan*_input` ("Fan #1 PWM duty") — read-only, no control.
+### Tested
+- `test_hwmon_synth.py` now also mocks smartctl NVMe+ATA JSON and a fake
+  fan-controller chip with PWM (x86 + ARM pass). CT130 live: storage table +
+  sensor loop unchanged behavior. Full-metal SMART validation deferred to
+  Tim's bare-metal Linux box — Proxmox host not used for testing.
+
 ## [v0.4.0] — 2026-12-02 — AMD power
 ### Added
 - **AMD power sensors**: any `power*_input` exposed by CPU power drivers

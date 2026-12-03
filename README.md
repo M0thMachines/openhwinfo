@@ -8,7 +8,7 @@ Oryon names, big.LITTLE clusters, `Features` ISA flags).
 Two frontends sharing one collector core: **PyQt5 GUI** and **rich terminal TUI**,
 plus headless `scan`/`sensors` modes for SSH sessions and benchmark runs.
 
-**Latest release: [v0.4.0](https://github.com/M0thMachines/openhwinfo/releases/latest)**
+**Latest release: [v0.5.0](https://github.com/M0thMachines/openhwinfo/releases/latest)**
 · source: [github.com/M0thMachines/openhwinfo](https://github.com/M0thMachines/openhwinfo)
 · changes: [CHANGELOG.md](CHANGELOG.md)
 
@@ -60,6 +60,8 @@ plus desktop entry.
 | PCIe link speed/width current vs max per device | ✅ v0.3 |
 | Package/core/DRAM power (Intel RAPL, root) | ✅ v0.3 (graceful on AMD/VM) |
 | AMD power: k10temp (kernel ≥6.13) / zenpower / amd_energy → CPU Package Power; amdgpu → GPU Power | ✅ v0.4 |
+| SMART deep decode: NVMe wear/spare/TB written, ATA attrs + attention flags, self-test log | ✅ v0.5 |
+| Fan PWM duty % sensors (read-only) | ✅ v0.5 |
 | Per-core current P-state ratio (Intel MSR, root) | ✅ v0.3 (graceful on AMD/VM) |
 | Threshold alerts (JSON rules, edges + hysteresis, log) | ✅ v0.3 |
 | Tray icon + alert popups (GUI) | ✅ v0.3 |
@@ -72,7 +74,8 @@ plus desktop entry.
 3. ~~JSON/HTTP sensor export for benchmark pipelines~~ ✅ v0.3 (`ohi serve`)
 4. ~~ARM / other arches~~ ✅ v0.2 (aarch64 verified: MIDR decode + full stack in arm64 LXC)
 5. ~~AMD power~~ ✅ v0.4 (auto-named CPU/GPU power inputs from k10temp/zenpower/amd_energy/amdgpu)
-6. SVID/VR decode; shared-memory sensor API; fan control
+6. ~~SMART deep decode~~ ✅ v0.5 (NVMe + ATA attribute decode, health attention flags)
+7. SVID/VR decode; shared-memory sensor API; fan control (write)
 
 ## Layout
 ```

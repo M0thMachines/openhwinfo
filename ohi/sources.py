@@ -403,29 +403,116 @@ def _scan_storage():
                 if v and v != "":
                     d[lb] = v
         if is_root() and shutil.which("smartctl"):
-            js = _run(["smartctl", "-j", "-A", f"/dev/{name}"])
-            try:
-                j = json.loads(js) if js else {}
-            except json.JSONDecodeError:
-                j = {}
-            a = j.get("smart_attributes", {})
-            def _attr(*names):
-                for at in a.get("table", []) if isinstance(a, dict) else []:
-                    if at.get("attribute_name") in names:
-                        return at.get("raw_value")
-                return None
-            temp = a.get("Temperature_Celsius") or a.get("Temperature Celsius") \
-                if isinstance(a, dict) else None
-            poh = a.get("Power_On_Hours") or a.get("Power On Hours") if isinstance(a, dict) else None
-            if temp is not None:
-                d["SMART Temp"] = f"{temp} C"
-            if poh is not None:
-                d["Power-On Hours"] = str(poh)
-            wear = _attr("Percentage Used")
-            if wear is not None:
-                d["Wear"] = f"{wear}%"
+            d.update(_smart_deep(f"/dev/{name}"))
         out.append(d)
     return out
+
+
+def _smart_deep(dev):
+    """Full SMART decode via smartctl -j -x: health, wear, lifetime, error counters."""
+    from .models import human_size
+    d = {}
+    js = _run(["smartctl", "-j", "-x", dev])
+    try:
+        j = json.loads(js) if js else {}
+    except json.JSONDecodeError:
+        return d
+    if not j or j.get("json_format_version") is None:
+        return d
+    ss = j.get("smart_status", {})
+    if "passed" in ss:
+        d["SMART Health"] = "PASSED" if ss["passed"] else "FAILED"
+    if j.get("smart_model_family"):
+        d["SMART Family"] = j["smart_model_family"]
+    pot = j.get("power_on_time", {})
+    if pot.get("hours") is not None:
+        d["Power-On Hours"] = str(pot["hours"])
+    if j.get("power_cycle_count") is not None:
+        d["Power Cycles"] = str(j["power_cycle_count"])
+    temp = j.get("temperature", {})
+    if isinstance(temp, dict) and temp.get("current") is not None:
+        d["SMART Temp"] = f"{temp['current']} C"
+
+    nl = j.get("nvme_smart_health_information_log")
+    if nl:
+        if nl.get("temperature") is not None:
+            d["SMART Temp"] = f"{nl['temperature']} C"
+        if nl.get("available_spare") is not None:
+            d["Avail Spare"] = f"{nl['available_spare']}%"
+        if nl.get("percentage_used") is not None:
+            d["Wear"] = f"{nl['percentage_used']}%"
+        for key, lb in (("data_units_written", "Host Writes"),
+                        ("data_units_read", "Host Reads")):
+            if nl.get(key) is not None:
+                d[lb] = human_size(nl[key] * 1000 * 512)
+        if nl.get("unsafe_shutdowns"):
+            d["Unsafe Shutdowns"] = str(nl["unsafe_shutdowns"])
+        if nl.get("media_errors"):
+            d["Media Errors"] = str(nl["media_errors"])
+        if nl.get("num_error_info_log_entries"):
+            d["Error Log Entries"] = str(nl["num_error_info_log_entries"])
+        cw = nl.get("critical_warning")
+        if cw:
+            d["NVMe Critical Warning"] = f"0x{cw:02x}"
+
+    att = j.get("smart_attributes", {}).get("table", [])
+    if att:
+        wanted = {
+            "Reallocated_Sector_Ct": "Reallocated Sectors",
+            "Reallocated_Event_Count": "Realloc Events",
+            "Current_Pending_Sector": "Pending Sectors",
+            "Offline_Uncorrectable": "Uncorrectable",
+            "UDMA_CRC_Error_Count": "CRC Errors",
+            "Reported_Uncorrect": "Reported Uncorrect",
+            "Spin_Retry_Count": "Spin Retries",
+            "Head_Flying_Hours": "Head Hours",
+            "Load_Cycle_Count": "Load Cycles",
+            "Media_Wearout_Indicator": "Wear",
+            "Wear_Leveling_Count": "Wear",
+            "Total_LBAs_Written": "Host Writes",
+            "Total_Writes_LBAs": "Host Writes",
+            "TBW_Start_Stop": "TBW Delta",
+            "Program_Fail_Count_Chip": "Program Fails",
+            "Erase_Fail_Count_Chip": "Erase Fails",
+        }
+        found = 0
+        attention = []
+        for at in att:
+            nm = at.get("attribute_name", "")
+            raw = at.get("raw_value")
+            if raw in (None, "", 0) and nm not in wanted:
+                continue
+            found += 1
+            if nm in wanted and raw not in (None, ""):
+                head = str(raw).split(";")[0].strip()
+                try:
+                    nonzero = int(head) != 0
+                except ValueError:
+                    nonzero = True
+                if nonzero:
+                    d[wanted[nm]] = str(raw)
+            if at.get("value") is not None and at.get("thresh") \
+                    and at["value"] <= at["thresh"]:
+                attention.append(nm)
+            if at.get("when_failed") not in (None, "", "-"):
+                attention.append(nm + " (" + at["when_failed"] + ")")
+        if found:
+            d["SMART Attributes"] = f"{found} decoded"
+        if attention:
+            d["SMART Attention"] = ", ".join(sorted(set(attention))[:6])
+        # ATA wear/total writes helpers via attribute names not caught above
+        for at in att:
+            if at.get("attribute_name") == "Percentage_Free_Block" and \
+                    "Avail Spare" not in d:
+                d["Avail Spare"] = f"{at.get('raw_value')}%"
+    logs = j.get("smart_self_test_log", {}).get("table", [])
+    if logs:
+        failing = [l for l in logs
+                   if "FAIL" in str(l.get("status", "")).upper()
+                   or "completely" in str(l.get("status", ""))]
+        d["Self-Tests"] = f"{len(logs)} logged" + \
+            (f", {len(failing)} FAILED" if failing else ", all passed")
+    return d
 
 
 def _scan_net():
@@ -563,6 +650,20 @@ def _hwmon_sensors(out):
         except OSError:
             continue
         for fn in entries:
+            mp = re.match(r"^pwm(\d+)$", fn)
+            if mp:
+                num = mp.group(1)
+                val = _read_int(f"{hw}/pwm{num}")
+                if val is None:
+                    continue
+                vmax = _read_int(f"{hw}/pwm{num}_max") or 255
+                if vmax <= 0:
+                    continue
+                has_fan = _read_int(f"{hw}/fan{num}_input") is not None
+                lbl = f"Fan #{num} PWM duty" if has_fan else f"PWM #{num} duty"
+                out[f"{hw}/pwm{num}"] = (group, f"{disp}: {lbl}", "%",
+                                         val * 100.0 / vmax)
+                continue
             m = re.match(r"^([a-z]+)(\d+)_(input|max)$", fn)
             if not m:
                 continue
@@ -600,6 +701,21 @@ def _hwmon_sensors(out):
                             "energy": "Energy"}[kind]
                     label = f"{base} #{int(num)}"
                 out[f"{hw}/{kind}{num}"] = (group, f"{disp}: {label}", unit, val)
+            else:
+                m2 = re.match(r"^pwm(\d+)$", fn)
+                if not m2:
+                    continue
+                num = m2.group(1)
+                val = _read_int(f"{hw}/pwm{num}")
+                if val is None:
+                    continue
+                vmax = _read_int(f"{hw}/pwm{num}_max") or 255
+                if vmax <= 0:
+                    continue
+                has_fan = _read_int(f"{hw}/fan{num}_input") is not None
+                lbl = f"Fan #{num} PWM Duty" if has_fan else f"PWM #{num} Duty"
+                out[f"{hw}/pwm{num}"] = (group, f"{disp}: {lbl}", "%",
+                                         val * 100.0 / vmax)
 
 
 def _cpu_usage(out, prev):
