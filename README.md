@@ -65,6 +65,7 @@ plus desktop entry.
 | SMART deep decode: NVMe wear/spare/TB written, ATA attrs + attention flags, self-test log | ✅ v0.5 |
 | Fan PWM duty % sensors (read-only) | ✅ v0.5 |
 | Modern dark GUI theme: summary cards, grouped sensor table, threshold coloring, live area graphs | ✅ v0.6 |
+| Light / dark / system-follow GUI themes with header switcher | ✅ v0.6.1 |
 | Per-core current P-state ratio (Intel MSR, root) | ✅ v0.3 (graceful on AMD/VM) |
 | Threshold alerts (JSON rules, edges + hysteresis, log) | ✅ v0.3 |
 | Tray icon + alert popups (GUI) | ✅ v0.3 |

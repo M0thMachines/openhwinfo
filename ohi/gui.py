@@ -22,42 +22,58 @@ from .alerts import AlertEngine
 from .logging_csv import CsvLogger, snapshot_csv
 from .sampler import Sampler
 
-CURVE_COLORS = ["#ffd75e", "#5ec8ff", "#7dff9e", "#ff7d7d", "#d77dff",
-                "#ffb35e", "#5effe0", "#ff5ea8"]
+# Palette dicts; module globals below are overwritten by apply_mode().
+DARK = dict(
+    BG="#151a21", PANEL="#1b222c", GRID="#2a3542", TXT="#d7dee8",
+    MUTED="#94a2b3", ACCENT="#4d9fff", GOLD="#d2a23c", HOT="#ff5e5e",
+    WARM="#ffab5e", BTN="#24303e", BTN_H="#2c3a4c", BTN_ON="#1f3d5c",
+    ALT="#1e2733", SEL="#26415c", HTEXT="#ffffff", MENU_SEL="#2b3a4d",
+    SCROLL="#33414f", BORDER="#35424f", GHDR_BG="#223042",
+    CURVE_COLORS=["#ffd75e", "#5ec8ff", "#7dff9e", "#ff7d7d", "#d77dff",
+                  "#ffb35e", "#5effe0", "#ff5ea8"])
+LIGHT = dict(
+    BG="#eef1f5", PANEL="#ffffff", GRID="#ccd5df", TXT="#1d2733",
+    MUTED="#5b697a", ACCENT="#0b6bbf", GOLD="#8a6512", HOT="#c62828",
+    WARM="#b26a00", BTN="#e4e9ef", BTN_H="#d5dde6", BTN_ON="#cfe3f6",
+    ALT="#f4f7fa", SEL="#bcd8f2", HTEXT="#000000", MENU_SEL="#dcebfa",
+    SCROLL="#b7c1cc", BORDER="#c3ccd6", GHDR_BG="#e6edf5",
+    CURVE_COLORS=["#c9a227", "#1573c0", "#1f7a44", "#c23b3b", "#7d3fb0",
+                  "#b96a12", "#0e7f74", "#b02a66"])
+THEMES = {"dark": DARK, "light": LIGHT}
 
-BG = "#151a21"
-PANEL = "#1b222c"
-GRID = "#2a3542"
-TXT = "#d7dee8"
-MUTED = "#94a2b3"
-ACCENT = "#4d9fff"
-GOLD = "#d2a23c"
-HOT = "#ff5e5e"
-WARM = "#ffab5e"
+# live palette (apply_mode swaps these)
+BG, PANEL, GRID, TXT = DARK["BG"], DARK["PANEL"], DARK["GRID"], DARK["TXT"]
+MUTED, ACCENT, GOLD = DARK["MUTED"], DARK["ACCENT"], DARK["GOLD"]
+HOT, WARM, BTN, BTN_H = DARK["HOT"], DARK["WARM"], DARK["BTN"], DARK["BTN_H"]
+BTN_ON, ALT, SEL, HTEXT = DARK["BTN_ON"], DARK["ALT"], DARK["SEL"], DARK["HTEXT"]
+MENU_SEL, SCROLL, BORDER = DARK["MENU_SEL"], DARK["SCROLL"], DARK["BORDER"]
+GHDR_BG, CURVE_COLORS = DARK["GHDR_BG"], DARK["CURVE_COLORS"]
 
-THEME = f"""
+
+def _qss():
+    return f"""
 QMainWindow, QWidget {{ background: {BG}; color: {TXT};
     font-family: 'DejaVu Sans', sans-serif; font-size: 13px; }}
 QMenuBar, QMenuBar::item {{ background: {BG}; color: {MUTED}; }}
 QMenu {{ background: {PANEL}; border: 1px solid {GRID}; }}
-QMenu::item:selected {{ background: #2b3a4d; }}
+QMenu::item:selected {{ background: {MENU_SEL}; }}
 #topbar {{ background: {PANEL}; border-bottom: 1px solid {GRID}; }}
 #apptitle {{ color: {ACCENT}; font-size: 16px; font-weight: bold; }}
 #appver  {{ color: {MUTED}; font-size: 12px; }}
-QPushButton {{ background: #24303e; color: {TXT}; border: 1px solid {GRID};
+QPushButton {{ background: {BTN}; color: {TXT}; border: 1px solid {GRID};
     border-radius: 5px; padding: 5px 14px; }}
-QPushButton:hover {{ background: #2c3a4c; border-color: {ACCENT}; }}
-QPushButton:checked {{ background: #1f3d5c; border-color: {ACCENT};
+QPushButton:hover {{ background: {BTN_H}; border-color: {ACCENT}; }}
+QPushButton:checked {{ background: {BTN_ON}; border-color: {ACCENT};
     color: {ACCENT}; }}
 QFrame#card {{ background: {PANEL}; border: 1px solid {GRID};
     border-radius: 8px; }}
 QLabel#cardlabel {{ color: {MUTED}; font-size: 11px; }}
 QLabel#cardvalue {{ color: {TXT}; font-size: 12px; }}
 QTreeWidget, QTableWidget {{ background: {PANEL}; border: 1px solid {GRID};
-    border-radius: 6px; alternate-background-color: #1e2733; }}
+    border-radius: 6px; alternate-background-color: {ALT}; }}
 QTreeWidget::item, QTableWidget::item {{ padding: 2px 4px; }}
 QTreeWidget::item:selected, QTableWidget::item:selected {{
-    background: #26415c; color: #ffffff; }}
+    background: {SEL}; color: {HTEXT}; }}
 QHeaderView::section {{ background: {PANEL}; color: {MUTED};
     border: none; border-bottom: 1px solid {GRID}; padding: 5px 6px;
     font-weight: bold; }}
@@ -68,7 +84,7 @@ QStatusBar {{ background: {PANEL}; color: {MUTED};
 QStatusBar::item {{ border: none; }}
 QSplitter::handle {{ background: {BG}; }}
 QScrollBar:vertical {{ background: {PANEL}; width: 10px; }}
-QScrollBar::handle:vertical {{ background: #33414f; border-radius: 4px;
+QScrollBar::handle:vertical {{ background: {SCROLL}; border-radius: 4px;
     min-height: 24px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QToolTip {{ background: {PANEL}; color: {TXT}; border: 1px solid {ACCENT}; }}
@@ -80,17 +96,80 @@ def _apply_theme(app):
     pal = QPalette()
     pal.setColor(QPalette.Window, QColor(BG))
     pal.setColor(QPalette.Base, QColor(PANEL))
-    pal.setColor(QPalette.AlternateBase, QColor("#1e2733"))
+    pal.setColor(QPalette.AlternateBase, QColor(ALT))
     pal.setColor(QPalette.Text, QColor(TXT))
     pal.setColor(QPalette.WindowText, QColor(TXT))
     pal.setColor(QPalette.Button, QColor(PANEL))
     pal.setColor(QPalette.ButtonText, QColor(TXT))
-    pal.setColor(QPalette.Highlight, QColor("#26415c"))
-    pal.setColor(QPalette.HighlightedText, QColor("#ffffff"))
+    pal.setColor(QPalette.Highlight, QColor(SEL))
+    pal.setColor(QPalette.HighlightedText, QColor(HTEXT))
     pal.setColor(QPalette.ToolTipBase, QColor(PANEL))
     pal.setColor(QPalette.ToolTipText, QColor(TXT))
     app.setPalette(pal)
-    app.setStyleSheet(THEME)
+    app.setStyleSheet(_qss())
+
+
+MODE_FILE = "openhwinfo/theme"        # under ~/.config (XDG_CONFIG_HOME)
+
+
+def _mode_path():
+    import os
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, MODE_FILE)
+
+
+def load_mode():
+    try:
+        with open(_mode_path()) as f:
+            m = f.read().strip()
+        return m if m in THEMES or m == "system" else "system"
+    except OSError:
+        return "system"
+
+
+def save_mode(mode):
+    try:
+        import os
+        p = _mode_path()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(mode)
+    except OSError:
+        pass
+
+
+def _system_prefers_dark():
+    """Best-effort desktop preference probe (GTK settings.ini)."""
+    import configparser
+    import os
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    for d in ("gtk-4.0", "gtk-3.0"):
+        try:
+            cp = configparser.ConfigParser()
+            cp.read(os.path.join(base, d, "settings.ini"))
+            s = cp["Settings"]
+            cs = (s.get("color-scheme") or "").lower()
+            if "preferdark" in cs:
+                return True
+            if cs and ("light" in cs or cs.startswith("default")):
+                return False
+            if s.getboolean("gtk-application-prefer-dark-theme",
+                            fallback=False):
+                return True
+        except (KeyError, ValueError, OSError):
+            continue
+    return True      # unknown/headless: keep the dark default
+
+
+def resolve_theme(mode):
+    if mode in THEMES:
+        return mode
+    return "dark" if _system_prefers_dark() else "light"
+
+
+def apply_mode(app, mode):
+    globals().update(THEMES[resolve_theme(mode)])
+    _apply_theme(app)
 
 
 class SensorGraphs(QWidget):
@@ -133,7 +212,7 @@ class SensorGraphs(QWidget):
             for gy in (0.25, 0.5, 0.75):
                 yy = y0 + row_h * gy
                 p.drawLine(0, int(yy), w, int(yy))
-            p.setPen(QPen(QColor("#35424f"), 1))
+            p.setPen(QPen(QColor(BORDER), 1))
             p.drawRect(0, y0, w - 1, row_h - 2)
             n = len(vals)
             step = (w - 2) / max(1, n - 1)
@@ -219,8 +298,9 @@ class SummaryCard(QFrame):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, interval=1.0, log_path=None):
+    def __init__(self, interval=1.0, log_path=None, mode="system"):
         super().__init__()
+        self._mode = mode
         self.setWindowTitle("openhwinfo — System Summary")
         self.resize(1380, 880)
         self.sampler = Sampler(interval)
@@ -243,6 +323,10 @@ class MainWindow(QMainWindow):
         ver.setObjectName("appver")
         lay.addWidget(title)
         lay.addWidget(ver)
+        chip = QLabel("root" if _is_root()
+                      else "non-root — some sources hidden")
+        chip.setObjectName("appver")
+        lay.addWidget(chip)
         lay.addStretch(1)
         self.log_btn = QPushButton("Start logging")
         self.log_btn.setCheckable(True)
@@ -254,10 +338,14 @@ class MainWindow(QMainWindow):
             b.clicked.connect(slot)
             lay.addWidget(b)
         lay.addWidget(self.log_btn)
-        chip = QLabel("root" if _is_root()
-                      else "non-root — some sources hidden")
-        chip.setObjectName("appver")
-        lay.addWidget(chip)
+        self.theme_btn = QPushButton()
+        tm = QMenu(self)
+        for m in ("light", "dark", "system"):
+            tm.addAction(m.capitalize(), lambda checked=False, m=m:
+                         self._set_theme(m))
+        self.theme_btn.setMenu(tm)
+        self._update_theme_btn()
+        lay.addWidget(self.theme_btn)
 
         central = QWidget()
         v = QVBoxLayout(central)
@@ -335,6 +423,21 @@ class MainWindow(QMainWindow):
         self.menuBar().setVisible(False)   # header bar carries the actions
 
     # ---------- actions
+    def _update_theme_btn(self):
+        resolved = resolve_theme(self._mode)
+        extra = "" if resolved == self._mode else f" ({resolved})"
+        self.theme_btn.setText(f"Theme: {self._mode}{extra}")
+
+    def _set_theme(self, mode):
+        self._mode = mode
+        save_mode(mode)
+        apply_mode(QApplication.instance(), mode)
+        self._update_theme_btn()
+        self._fill_tree(self.sampler.scan())   # re-tint tree + table items
+        self._rebuild_table()
+        self._refresh()
+        self.graphs.update()
+
     def _toggle_log(self, on):
         if on and self.log is None:
             self.log = CsvLogger(
@@ -429,7 +532,7 @@ class MainWindow(QMainWindow):
                 self.table.insertRow(row)
                 gh = QTableWidgetItem(f"  {s.group.upper()} ")
                 gh.setFlags(Qt.NoItemFlags)
-                gh.setBackground(QBrush(QColor("#223042")))
+                gh.setBackground(QBrush(QColor(GHDR_BG)))
                 gh.setForeground(QBrush(QColor(GOLD)))
                 gh.setFont(header_font)
                 self.table.setItem(row, 0, gh)
@@ -512,11 +615,12 @@ def _make_icon():
     return QIcon(pm)
 
 
-def run_gui(interval=1.0, log=None, shot=None, ticks=4):
+def run_gui(interval=1.0, log=None, shot=None, ticks=4, theme=None):
     app = QApplication(sys.argv)
-    _apply_theme(app)
+    mode = theme or load_mode()
+    apply_mode(app, mode)
     app.setWindowIcon(_make_icon())
-    win = MainWindow(interval, log)
+    win = MainWindow(interval, log, mode=mode)
     win.show()
     # system tray (HWiNFO-style): popup alerts + menu, when a tray exists
     try:

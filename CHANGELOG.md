@@ -2,6 +2,19 @@
 
 All notable changes, newest first. GitHub Release notes mirror the matching entry.
 
+## [v0.6.1] — 2026-12-03 — light / dark / system themes
+### Added
+- **Theme switcher**: `Theme:` button in the header bar with **Light**,
+  **Dark** and **System** options. System follows the desktop's GTK
+  `color-scheme` / prefer-dark setting (falls back to dark when unknown).
+- Choice persists in `~/.config/openhwinfo/theme`; CLI override:
+  `python3 -m ohi gui --theme dark|light|system`.
+- Light palette: white panels on soft grey, dark text, deeper curve colors
+  tuned for light backgrounds — full parity with the dark skin (summary
+  cards, grouped table, threshold tint, framed area graphs).
+### Changed
+- All GUI colors centralized in DARK/LIGHT palette dicts.
+
 ## [v0.6.0] — 2026-12-03 — modern dark GUI theme
 ### Changed
 - **GUI restyled** to match HWiNFO64 / modern system-info tools:
