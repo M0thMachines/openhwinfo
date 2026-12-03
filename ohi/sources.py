@@ -504,7 +504,8 @@ def _scan_pci():
 
 def _fmt_hwmon_group(chip, path):
     if chip in ("k10temp", "coretemp", "cpu_thermal", "zenpower", "acpitz",
-                "qcom_tsens", "soc_thermal", "core_thermal", "thermal_hwmon"):
+                "qcom_tsens", "soc_thermal", "core_thermal", "thermal_hwmon",
+                "amd_energy"):
         return "CPU"
     if chip in ("amdgpu", "nvidia", "i915", "xe"):
         return "GPU"
@@ -525,11 +526,28 @@ HWMON_KINDS = {
     "freq": ("MHz", 1e6),
     "humid": ("%RH", 1000.0),
     "pulses": ("", 1.0),
+    "energy": ("J", 1000.0),
+}
+
+# unlabeled power inputs that deserve HWiNFO-style names per chip
+_POWER_LABELS = {
+    "k10temp": "CPU Package Power",
+    "zenpower": "CPU Package Power",
+    "amd_energy": "CPU Package Power",
+    "coretemp": "CPU Package Power",
+    "amdgpu": "GPU Power",
+    "nvidia": "GPU Power",
+    "i915": "GPU Power",
+    "xe": "GPU Power",
 }
 
 
+_ENERGY_PREV = {}
+
+
 def _hwmon_sensors(out):
-    hws = sorted(glob.glob("/sys/class/hwmon/hwmon*"))
+    root = os.environ.get("OPENHWINFO_HWMON", "/sys/class/hwmon")
+    hws = sorted(glob.glob(root + "/hwmon*"))
     chips = {hw: (_read(f"{hw}/name") or os.path.basename(hw)) for hw in hws}
     counts = {}
     for c in chips.values():
@@ -556,14 +574,30 @@ def _hwmon_sensors(out):
                 raw = _read_int(f"{hw}/{fn}")
                 if raw is None:
                     continue
+                unit, div = HWMON_KINDS[kind]
                 val = raw / div
                 if unit == "V" and val == 0:
                     continue  # non-existing rail
+                if kind == "energy":
+                    # hwmon energy inputs are cumulative mJ -> live watts
+                    key = f"{hw}/{kind}{num}"
+                    now = time.monotonic()
+                    p = _ENERGY_PREV.get(key)
+                    _ENERGY_PREV[key] = (now, val)
+                    if p is None or now <= p[0]:
+                        continue
+                    val = (val - p[1]) / (now - p[0])
+                    if val < 0:
+                        continue  # counter wrap/reset
+                    unit = "W"
                 label = _read(f"{hw}/{kind}{num}_label")
+                if not label and kind in ("power", "energy"):
+                    label = _POWER_LABELS.get(chip)
                 if not label:
                     base = {"temp": "Temp", "in": "Voltage", "curr": "Current",
                             "power": "Power", "fan": "Fan", "freq": "Freq",
-                            "humid": "Humidity", "pulses": "Pulses"}[kind]
+                            "humid": "Humidity", "pulses": "Pulses",
+                            "energy": "Energy"}[kind]
                     label = f"{base} #{int(num)}"
                 out[f"{hw}/{kind}{num}"] = (group, f"{disp}: {label}", unit, val)
 

@@ -2,6 +2,24 @@
 
 All notable changes, newest first. GitHub Release notes mirror the matching entry.
 
+## [v0.4.0] — 2026-12-02 — AMD power
+### Added
+- **AMD power sensors**: any `power*_input` exposed by CPU power drivers
+  (`k10temp` on kernel ≥ 6.13, `zenpower` DKMS, EPYC/`amd_atl` stacks) is now
+  reported as **CPU Package Power** in the CPU group; `amdgpu`/`i915`/`xe`
+  power inputs are named **GPU Power** (GPU group) instead of `Power #1`.
+- **hwmon energy counters → live watts**: cumulative `energy*_input` (mJ, e.g.
+  the kernel `amd_energy` driver on recent APUs) is differentiated per tick into
+  a W sensor with wrap/reset guards; grouped as CPU Package Power.
+- `OPENHWINFO_HWMON` env override for the hwmon root (enables synthetic-hwmon
+  tests; `test_hwmon_synth.py` covers all three paths).
+### Notes
+- Client Ryzen/EPYC package power needs one of: kernel ≥ 6.13 (k10temp power),
+  `zenpower`/`amd_atl` DKMS, or `amd_energy`. openhwinfo lights up
+  automatically when present; without it nothing is faked (verified on a
+  6.x-era k10temp that exposes no power input: GPU power shows, no CPU power,
+  zero errors).
+
 ## [v0.3.0] — 2026-12-02 — HWiNFO parity: power, alerts, export, PCIe
 ### Added
 - **Intel RAPL power sensors** via `/dev/cpu/*/msr` (root): Package / Cores (PP0) /
