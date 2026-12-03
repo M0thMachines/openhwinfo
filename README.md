@@ -2,6 +2,10 @@
 
 ![GUI](docs/screenshot.png)
 
+Also ships a **light** theme (and system-follow) — switch from the header:
+
+![GUI light theme](docs/screenshot-light.png)
+
 HWiNFO64-style hardware information & sensor utility for **Linux x86-64 (Intel/AMD)
 and ARM64** (Raspberry Pi 3+/4/5, NVIDIA Jetson, Ampere, Qualcomm Oryon/Snapdragon,
 AWS Graviton, Apple Silicon Linux…). Pure Python 3.8+ stdlib, so the same package
@@ -10,7 +14,7 @@ Oryon names, big.LITTLE clusters, `Features` ISA flags).
 Two frontends sharing one collector core: **PyQt5 GUI** and **rich terminal TUI**,
 plus headless `scan`/`sensors` modes for SSH sessions and benchmark runs.
 
-**Latest release: [v0.6.0](https://github.com/M0thMachines/openhwinfo/releases/latest)**
+**Latest release: [v0.6.1](https://github.com/M0thMachines/openhwinfo/releases/latest)**
 · source: [github.com/M0thMachines/openhwinfo](https://github.com/M0thMachines/openhwinfo)
 · changes: [CHANGELOG.md](CHANGELOG.md)
 
