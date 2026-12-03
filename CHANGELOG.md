@@ -2,6 +2,25 @@
 
 All notable changes, newest first. GitHub Release notes mirror the matching entry.
 
+## [v0.7.0] — 2026-12-03 — Windows x64 + ARM64 (WoA)
+### Added
+- **Windows backend** (`ohi/winhw.py`): full WMI-backed scan tree
+  (computer/BIOS/board, CPUID family-model-stepping decode, DIMMs, GPU,
+  disks, NICs, battery, USB/PCI devices) plus live sensors — CPU total/per-core
+  load, clock, RAM, ACPI thermal zones, battery, per-NIC Mbit/s, disk MB/s.
+- nvidia-smi GPU sensors and **smartctl deep SMART decode on Windows** when
+  installed; WMI-only machines degrade gracefully (no fabricated sensors).
+- Streaming sensor loop: one persistent PowerShell process emits one JSON
+  snapshot per second (no per-tick process spawn).
+- **PyQt6 fallback** in the GUI (PyQt5 has no win_arm64 wheel); Linux keeps
+  PyQt5, behavior unchanged.
+- Portable Windows bundles released as assets:
+  `openhwinfo-windows-x64.zip`, `openhwinfo-windows-arm64.zip` — embedded
+  Python + Qt per arch, run via `run.bat` / `run-gui.bat`, no install.
+### Tests
+- `test_win_synth.py`: offline WMI fixture tests for sensor mapping, CPUID
+  decode, WMI datetime parsing and scan-tree assembly (runs on any OS).
+
 ## [v0.6.1] — 2026-12-03 — light / dark / system themes
 ### Added
 - **Theme switcher**: `Theme:` button in the header bar with **Light**,

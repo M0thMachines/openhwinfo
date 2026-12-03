@@ -8,13 +8,15 @@ Also ships a **light** theme (and system-follow) — switch from the header:
 
 HWiNFO64-style hardware information & sensor utility for **Linux x86-64 (Intel/AMD)
 and ARM64** (Raspberry Pi 3+/4/5, NVIDIA Jetson, Ampere, Qualcomm Oryon/Snapdragon,
-AWS Graviton, Apple Silicon Linux…). Pure Python 3.8+ stdlib, so the same package
+AWS Graviton, Apple Silicon Linux…) **and Windows x64 / ARM64 (WoA, Snapdragon X)**.
+On Linux it is pure Python 3.8+ stdlib, so the same package
 runs on any arch; the CPU layer decodes ARM MIDR (implementer/part → Cortex/Neoverse/
-Oryon names, big.LITTLE clusters, `Features` ISA flags).
-Two frontends sharing one collector core: **PyQt5 GUI** and **rich terminal TUI**,
+Oryon names, big.LITTLE clusters, `Features` ISA flags). On Windows the same GUI/TUI
+runs on WMI + nvidia-smi + smartctl data (x64 uses PyQt5, ARM64 uses PyQt6).
+Two frontends sharing one collector core: **PyQt GUI** and **rich terminal TUI**,
 plus headless `scan`/`sensors` modes for SSH sessions and benchmark runs.
 
-**Latest release: [v0.6.1](https://github.com/M0thMachines/openhwinfo/releases/latest)**
+**Latest release: [v0.7.0](https://github.com/M0thMachines/openhwinfo/releases/latest)**
 · source: [github.com/M0thMachines/openhwinfo](https://github.com/M0thMachines/openhwinfo)
 · changes: [CHANGELOG.md](CHANGELOG.md)
 
@@ -48,6 +50,25 @@ cd openhwinfo && sudo ./install.sh
 usbutils, copies the package to /opt/openhwinfo, and adds an `openhwinfo` launcher
 plus desktop entry.
 
+## Install (Windows x64 / ARM64)
+No installer needed — download the portable bundle for your arch from the
+[latest release](https://github.com/M0thMachines/openhwinfo/releases/latest)
+(`openhwinfo-windows-x64.zip` or `openhwinfo-windows-arm64.zip`), unzip anywhere,
+then:
+
+```
+run-gui.bat            :: GUI
+run.bat sensors        :: live sensor table in the terminal
+run.bat scan           :: headless summary tree (JSON with --json)
+run.bat serve 8080     :: HTTP/JSON sensor export
+```
+
+Each bundle contains its own embedded Python (x64 or ARM64) + Qt — nothing is
+installed system-wide. Windows sensors are whatever WMI / nvidia-smi / smartctl
+expose: CPU load & clock, RAM, network/disk throughput, ACPI thermal zones
+(admin + firmware support required), battery, NVIDIA GPU stats, SMART. Fans and
+voltages are only visible when the firmware reports them; nothing is fabricated.
+
 ## HWiNFO feature parity (v0.3)
 | HWiNFO feature | status |
 |---|---|
@@ -70,6 +91,7 @@ plus desktop entry.
 | Fan PWM duty % sensors (read-only) | ✅ v0.5 |
 | Modern dark GUI theme: summary cards, grouped sensor table, threshold coloring, live area graphs | ✅ v0.6 |
 | Light / dark / system-follow GUI themes with header switcher | ✅ v0.6.1 |
+| Windows backend: x64 + ARM64/WoA, WMI scan tree, live CPU/RAM/net/disk/battery + smartctl/nvidia-smi | ✅ v0.7 |
 | Per-core current P-state ratio (Intel MSR, root) | ✅ v0.3 (graceful on AMD/VM) |
 | Threshold alerts (JSON rules, edges + hysteresis, log) | ✅ v0.3 |
 | Tray icon + alert popups (GUI) | ✅ v0.3 |
@@ -84,11 +106,13 @@ plus desktop entry.
 5. ~~AMD power~~ ✅ v0.4 (auto-named CPU/GPU power inputs from k10temp/zenpower/amd_energy/amdgpu)
 6. ~~SMART deep decode~~ ✅ v0.5 (NVMe + ATA attribute decode, health attention flags)
 7. ~~GUI visual overhaul~~ ✅ v0.6 (HWiNFO-style dark theme: summary cards, grouped sensor grid, threshold coloring, live trend graphs)
-8. SVID/VR decode; shared-memory sensor API; fan control (write)
+8. ~~Windows port~~ ✅ v0.7 (x64 + ARM64/WoA portable bundles; WMI collector — sensors limited to what firmware/driver expose, never fabricated)
+9. SVID/VR decode; shared-memory sensor API; fan control (write)
 
 ## Layout
 ```
 ohi/sources.py   collectors (scan + sensors) — pure python + sysfs + shell tools
+ohi/winhw.py     Windows backend (WMI via PowerShell, nvidia-smi, smartctl)
 ohi/sampler.py   tick loop, history (30 min), running min/avg/max
 ohi/msr.py       Intel RAPL power + per-core P-state via /dev/cpu/*/msr (root)
 ohi/alerts.py    threshold rules (JSON), edge detect + hysteresis, log

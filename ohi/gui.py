@@ -8,14 +8,27 @@ Header bar: app title + Log / Report / Save CSV / Rescan actions.
 import sys
 import time
 
-from PyQt5.QtCore import QPoint, QRect, Qt, QTimer
-from PyQt5.QtGui import (QBrush, QColor, QFont, QIcon, QPainter, QPalette,
-                         QPen, QPixmap)
-from PyQt5.QtWidgets import (
-    QAbstractItemView, QApplication, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu, QPushButton,
-    QSplitter, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTreeWidget,
-    QTreeWidgetItem, QVBoxLayout, QWidget, QAction)
+# PyQt5 on Linux; PyQt6 fallback covers Windows ARM64 (PyQt5 has no
+# win_arm64 wheel). QAction moved to QtGui in Qt6; enum shorthands and the
+# rest of the API used here are unchanged.
+try:
+    from PyQt5.QtCore import QPoint, QRect, Qt, QTimer
+    from PyQt5.QtGui import (QBrush, QColor, QFont, QIcon, QPainter, QPalette,
+                             QPen, QPixmap)
+    from PyQt5.QtWidgets import (
+        QAbstractItemView, QApplication, QFileDialog, QFrame, QGridLayout,
+        QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu, QPushButton,
+        QSplitter, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTreeWidget,
+        QTreeWidgetItem, QVBoxLayout, QWidget, QAction)
+except ImportError:
+    from PyQt6.QtCore import QPoint, QRect, Qt, QTimer
+    from PyQt6.QtGui import (QAction, QBrush, QColor, QFont, QIcon, QPainter,
+                             QPalette, QPen, QPixmap)
+    from PyQt6.QtWidgets import (
+        QAbstractItemView, QApplication, QFileDialog, QFrame, QGridLayout,
+        QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu, QPushButton,
+        QSplitter, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
+        QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import __version__, report
 from .alerts import AlertEngine
@@ -665,5 +678,5 @@ def run_gui(interval=1.0, log=None, shot=None, ticks=4, theme=None):
         t = QTimer()
         t.timeout.connect(snap)
         t.start(1000)
-    app.exec_()
+    getattr(app, "exec_", app.exec)()   # Qt5 exec_ / Qt6 exec
     return 0

@@ -1,2 +1,2 @@
 """openhwinfo — HWiNFO-style hardware info & sensors for Linux (x86-64, ARM64)."""
-__version__ = "0.6.1"
+__version__ = "0.7.0"

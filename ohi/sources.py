@@ -905,3 +905,10 @@ def _msr_sensors(out):
         msr.collect(out, skip_core_freq=cpufreq_present)
     except Exception:
         pass
+
+
+# ------------------------------------------------------------- dispatch
+# Windows (x64 / ARM64): swap in the WMI-backed collector (ohi/winhw.py).
+# Everything else (GUI, TUI, report, CSV, HTTP) is platform-agnostic.
+if os.name == "nt":  # pragma: no cover - exercised on Windows targets
+    from .winhw import scan, sensors  # noqa: F401,F811
