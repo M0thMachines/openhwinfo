@@ -32,29 +32,35 @@ except ImportError:
 
 # Qt6 moved enums into scoped classes; map the Qt5 shorthands used below.
 if hasattr(Qt, "AlignmentFlag"):
-    for _n in ("AlignCenter", "AlignLeft", "AlignRight", "AlignTop",
-               "AlignBottom", "AlignVCenter", "AlignHCenter"):
-        setattr(Qt, _n, getattr(Qt.AlignmentFlag, _n))
-    for _n in ("Window", "Base", "AlternateBase", "Text", "WindowText",
-               "Button", "ButtonText", "Highlight", "HighlightedText",
-               "ToolTipBase", "ToolTipText"):
-        setattr(QPalette, _n, getattr(QPalette.ColorRole, _n))
-    for _n in ("Stretch", "ResizeToContents", "Interactive"):
-        setattr(QHeaderView, _n, getattr(QHeaderView.ResizeMode, _n))
-    for _n in ("transparent", "white", "black"):
-        setattr(Qt, _n, getattr(Qt.GlobalColor, _n))
-    for _n in ("NoPen", "DotLine", "SolidLine"):
-        setattr(Qt, _n, getattr(Qt.PenStyle, _n))
-    for _n in ("NoBrush",):
-        setattr(Qt, _n, getattr(Qt.BrushStyle, _n))
-    for _n in ("Horizontal", "Vertical"):
-        setattr(Qt, _n, getattr(Qt.Orientation, _n))
-    for _n in ("NoItemFlags",):
-        setattr(Qt, _n, getattr(Qt.ItemFlag, _n))
-    for _n in ("UserRole",):
-        setattr(Qt, _n, getattr(Qt.ItemType, _n))
-    for _n in ("Antialiasing",):
-        setattr(QPainter, _n, getattr(QPainter.RenderHint, _n))
+    def _map(_owner, _fam, _names):
+        _e = getattr(_owner, _fam, None)
+        for _n in _names:
+            if hasattr(_owner, _n):
+                continue
+            if _e is not None and hasattr(_e, _n):
+                setattr(_owner, _n, getattr(_e, _n))
+    _map(Qt, "AlignmentFlag", ("AlignCenter", "AlignLeft", "AlignRight",
+                               "AlignTop", "AlignBottom", "AlignVCenter",
+                               "AlignHCenter"))
+    _map(QPalette, "ColorRole", ("Window", "Base", "AlternateBase", "Text",
+                                 "WindowText", "Button", "ButtonText",
+                                 "Highlight", "HighlightedText",
+                                 "ToolTipBase", "ToolTipText"))
+    _map(QHeaderView, "ResizeMode", ("Stretch", "ResizeToContents",
+                                     "Interactive"))
+    _map(Qt, "GlobalColor", ("transparent", "white", "black"))
+    _map(Qt, "PenStyle", ("NoPen", "DotLine", "SolidLine"))
+    _map(Qt, "BrushStyle", ("NoBrush",))
+    _map(Qt, "Orientation", ("Horizontal", "Vertical"))
+    _map(Qt, "ItemFlag", ("NoItemFlags",))
+    _map(Qt, "ItemDataRole", ("UserRole",))
+    _map(QPainter, "RenderHint", ("Antialiasing",))
+    _map(QAbstractItemView, "SelectionMode", ("ExtendedSelection",
+                                              "SelectRows"))
+    _map(QAbstractItemView, "EditTrigger", ("NoEditTriggers",))
+    _map(QSystemTrayIcon, "ActivationReason", ("Trigger",))
+    _map(QSystemTrayIcon, "MessageIcon", ("Warning",))
+    del _map
 
 from . import __version__, report
 from .alerts import AlertEngine
