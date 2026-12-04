@@ -43,6 +43,12 @@ def _run(cmd, timeout=8):
 
 
 def is_root():
+    if os.name == "nt":
+        try:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
     try:
         return os.geteuid() == 0
     except AttributeError:

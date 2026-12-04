@@ -367,8 +367,7 @@ class MainWindow(QMainWindow):
         ver.setObjectName("appver")
         lay.addWidget(title)
         lay.addWidget(ver)
-        chip = QLabel("root" if _is_root()
-                      else "non-root — some sources hidden")
+        chip = QLabel(_priv_label())
         chip.setObjectName("appver")
         lay.addWidget(chip)
         lay.addStretch(1)
@@ -613,7 +612,7 @@ class MainWindow(QMainWindow):
         self._rebuild_table()
         self.status.showMessage(
             f"{self.sampler.tick} samples | {len(self.sampler.sensors)} sensors | "
-            f"{'root' if _is_root() else 'non-root (some sources hidden)'} | "
+            f"{_priv_label()} | "
             f"{time.strftime('%H:%M:%S')}")
         self.graphs.update()
         # threshold alerts -> status bar + tray popup + alerts log
@@ -639,10 +638,15 @@ class MainWindow(QMainWindow):
 
 
 def _is_root():
-    try:
-        return __import__("os").geteuid() == 0
-    except AttributeError:
-        return False
+    from . import sources
+    return sources.is_root()
+
+
+def _priv_label():
+    if sys.platform == "win32":
+        return ("admin (elevated)" if _is_root()
+                else "not elevated — some sources hidden")
+    return "root" if _is_root() else "non-root — some sources hidden"
 
 
 def _make_icon():
