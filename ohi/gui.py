@@ -55,8 +55,7 @@ if hasattr(Qt, "AlignmentFlag"):
     _map(Qt, "ItemFlag", ("NoItemFlags",))
     _map(Qt, "ItemDataRole", ("UserRole",))
     _map(QPainter, "RenderHint", ("Antialiasing",))
-    _map(QAbstractItemView, "SelectionMode", ("ExtendedSelection",
-                                              "SelectRows"))
+    _map(QAbstractItemView, "SelectionMode", ("ExtendedSelection",))
     _map(QAbstractItemView, "EditTrigger", ("NoEditTriggers",))
     _map(QSystemTrayIcon, "ActivationReason", ("Trigger",))
     _map(QSystemTrayIcon, "MessageIcon", ("Warning",))
@@ -423,7 +422,9 @@ class MainWindow(QMainWindow):
             hi = self.table.horizontalHeaderItem(c)
             hi.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.table.setMinimumWidth(560)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        _sb = getattr(QAbstractItemView, "SelectRows", None)  # gone in Qt >= 6.9
+        if _sb is not None:
+            self.table.setSelectionBehavior(_sb)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
