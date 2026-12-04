@@ -30,6 +30,18 @@ except ImportError:
         QSplitter, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
         QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+# Qt6 moved enums into scoped classes; map the Qt5 shorthands used below.
+if hasattr(Qt, "AlignmentFlag"):
+    for _n in ("AlignCenter", "AlignLeft", "AlignRight", "AlignTop",
+               "AlignBottom", "AlignVCenter", "AlignHCenter"):
+        setattr(Qt, _n, getattr(Qt.AlignmentFlag, _n))
+    for _n in ("Window", "Base", "AlternateBase", "Text", "WindowText",
+               "Button", "ButtonText", "Highlight", "HighlightedText",
+               "ToolTipBase", "ToolTipText"):
+        setattr(QPalette, _n, QPalette.ColorRole.Value(_n))
+    for _n in ("Stretch", "ResizeToContents", "Interactive"):
+        setattr(QHeaderView, _n, getattr(QHeaderView.ResizeMode, _n))
+
 from . import __version__, report
 from .alerts import AlertEngine
 from .logging_csv import CsvLogger, snapshot_csv
