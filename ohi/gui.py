@@ -41,6 +41,20 @@ if hasattr(Qt, "AlignmentFlag"):
         setattr(QPalette, _n, getattr(QPalette.ColorRole, _n))
     for _n in ("Stretch", "ResizeToContents", "Interactive"):
         setattr(QHeaderView, _n, getattr(QHeaderView.ResizeMode, _n))
+    for _n in ("transparent", "white", "black"):
+        setattr(Qt, _n, getattr(Qt.GlobalColor, _n))
+    for _n in ("NoPen", "DotLine", "SolidLine"):
+        setattr(Qt, _n, getattr(Qt.PenStyle, _n))
+    for _n in ("NoBrush",):
+        setattr(Qt, _n, getattr(Qt.BrushStyle, _n))
+    for _n in ("Horizontal", "Vertical"):
+        setattr(Qt, _n, getattr(Qt.Orientation, _n))
+    for _n in ("NoItemFlags",):
+        setattr(Qt, _n, getattr(Qt.ItemFlag, _n))
+    for _n in ("UserRole",):
+        setattr(Qt, _n, getattr(Qt.ItemType, _n))
+    for _n in ("Antialiasing",):
+        setattr(QPainter, _n, getattr(QPainter.RenderHint, _n))
 
 from . import __version__, report
 from .alerts import AlertEngine
