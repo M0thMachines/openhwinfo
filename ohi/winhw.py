@@ -84,15 +84,15 @@ def _mtf(v):
 _SCAN_PS = """
 $ErrorActionPreference='SilentlyContinue'
 $o=[ordered]@{
- cs=@(Get-CimInstance Win32_ComputerSystem),
- os=@(Get-CimInstance Win32_OperatingSystem),
- bios=@(Get-CimInstance Win32_BIOS | Select-Object Manufacturer,Version,ReleaseDate,SerialNumber),
- bb=@(Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer,Product,Version,SerialNumber),
- cpu=@(Get-CimInstance Win32_Processor),
- dimm=@(Get-CimInstance Win32_PhysicalMemory),
- gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,AdapterRAM,VideoProcessor,CurrentHorizontalResolution,CurrentVerticalResolution),
- disk=@(Get-CimInstance Win32_DiskDrive | Select-Object Model,Size,InterfaceType,SerialNumber,MediaType),
- net=@(Get-CimInstance Win32_NetworkAdapter | Where-Object {$_.PhysicalAdapter} | Select-Object Name,MACAddress,Speed,NetConnectionStatus),
+ cs=@(Get-CimInstance Win32_ComputerSystem)
+ os=@(Get-CimInstance Win32_OperatingSystem)
+ bios=@(Get-CimInstance Win32_BIOS | Select-Object Manufacturer,Version,ReleaseDate,SerialNumber)
+ bb=@(Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer,Product,Version,SerialNumber)
+ cpu=@(Get-CimInstance Win32_Processor)
+ dimm=@(Get-CimInstance Win32_PhysicalMemory)
+ gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,AdapterRAM,VideoProcessor,CurrentHorizontalResolution,CurrentVerticalResolution)
+ disk=@(Get-CimInstance Win32_DiskDrive | Select-Object Model,Size,InterfaceType,SerialNumber,MediaType)
+ net=@(Get-CimInstance Win32_NetworkAdapter | Where-Object {$_.PhysicalAdapter} | Select-Object Name,MACAddress,Speed,NetConnectionStatus)
  batt=@(Get-CimInstance Win32_Battery | Select-Object EstimatedChargeRemaining,BatteryStatus,Name)
 }
 $o | ConvertTo-Json -Compress -Depth 4
@@ -356,17 +356,17 @@ while ($true) {
  $o=[ordered]@{
   cpu=@(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor |
         Select-Object Name,PercentProcessorTime,PercentIdleTime,
-                    PercentInterruptTime,PercentPrivilegedTime),
+                    PercentInterruptTime,PercentPrivilegedTime)
   freq=@(Get-CimInstance Win32_Processor |
-         Select-Object CurrentClockFrequency,MaxClockSpeed),
+         Select-Object CurrentClockFrequency,MaxClockSpeed)
   os=@(Get-CimInstance Win32_OperatingSystem |
-       Select-Object FreePhysicalMemory,TotalVisibleMemorySize),
+       Select-Object FreePhysicalMemory,TotalVisibleMemorySize)
   tz=@(Get-CimInstance -Namespace root/wmi
-       -ClassName MSAcpi_ThermalZoneTemperature),
+       -ClassName MSAcpi_ThermalZoneTemperature)
   batt=@(Get-CimInstance Win32_Battery |
-         Select-Object EstimatedChargeRemaining),
+         Select-Object EstimatedChargeRemaining)
   net=@(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface |
-        Select-Object Name,BytesReceivedPerSec,BytesSentPerSec),
+        Select-Object Name,BytesReceivedPerSec,BytesSentPerSec)
   disk=@(Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk
          -Filter "Name='_Total'" |
          Select-Object ReadBytesPerSec,WriteBytesPerSec)

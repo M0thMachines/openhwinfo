@@ -38,7 +38,7 @@ if hasattr(Qt, "AlignmentFlag"):
     for _n in ("Window", "Base", "AlternateBase", "Text", "WindowText",
                "Button", "ButtonText", "Highlight", "HighlightedText",
                "ToolTipBase", "ToolTipText"):
-        setattr(QPalette, _n, QPalette.ColorRole.Value(_n))
+        setattr(QPalette, _n, getattr(QPalette.ColorRole, _n))
     for _n in ("Stretch", "ResizeToContents", "Interactive"):
         setattr(QHeaderView, _n, getattr(QHeaderView.ResizeMode, _n))
 
